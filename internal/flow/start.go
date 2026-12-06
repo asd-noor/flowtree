@@ -241,7 +241,7 @@ func placement(e *Env, k Kind, task int, branch, path string) string {
 	case path == "" && k == Release:
 		return fmt.Sprintf("- No worktree was created; give it one with 'flowtree release checkout %s -w DIR'", e.S.Name(k, branch))
 	case path == "":
-		return fmt.Sprintf("- No worktree was created; edit in a work copy: %s\n  (to read, build or run it: %s)", editHint(task), fmt.Sprintf("flowtree task checkout %s -w DIR", taskRef(task)))
+		return fmt.Sprintf("- No worktree was created; edit in a work copy: %s\n  (to read, build or run it: %s)", editHint(task), checkoutHint(e, branch, task))
 	case k == Regular || k == Hotfix:
 		return fmt.Sprintf("- %s\n  It is for reading, building, running, 'task pull' and 'task rebase', not for commits; edit in a work copy: %s",
 			whereIs(path), editHint(task))

@@ -200,8 +200,8 @@ func realPath(p string) string {
 	return filepath.Join(realPath(parent), filepath.Base(p))
 }
 
-// requireWorktree is the directory of a regular, hotfix or release branch, or an error when it has
-// none; it creates nothing, so plans call it before any step runs.
+// requireWorktree returns the worktree directory of a regular, hotfix or release branch (no other
+// kinds), or an error when it has none. It creates nothing, so plans call it before any step runs.
 func requireWorktree(e *Env, branch string) (string, error) {
 	return CheckoutAt(e, branch, "")
 }
@@ -211,13 +211,17 @@ func noWorktreeError(e *Env, branch string, inMain bool) error {
 	if inMain {
 		why = "is checked out in the main checkout, which is for " + e.S.Master + ", " + e.S.Develop + " or the open release"
 	}
-	return fmt.Errorf("'%s' %s; read, build or run it in a worktree you choose: %s", branch, why, checkoutHint(e, branch))
+	return fmt.Errorf("'%s' %s; read, build or run it in a worktree you choose: %s", branch, why, checkoutHint(e, branch, 0))
 }
 
 // checkoutHint is the command that makes a worktree for a regular, hotfix or release branch at DIR.
-func checkoutHint(e *Env, branch string) string {
+// task is its task number when the caller knows it, else 0 (looked up on the board).
+func checkoutHint(e *Env, branch string, task int) string {
 	if k, _ := e.S.KindOf(branch); k == Release {
 		return "flowtree release checkout " + e.S.Name(k, branch) + " -w DIR"
+	}
+	if task != 0 {
+		return fmt.Sprintf("flowtree task checkout %d -w DIR", task)
 	}
 	if b, err := loadBoard(e); err == nil {
 		if c, ok := b.ByBranch(branch); ok {

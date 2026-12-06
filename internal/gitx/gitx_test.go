@@ -23,6 +23,23 @@ func TestParseWorktrees(t *testing.T) {
 	}
 }
 
+func TestIsAncestor(t *testing.T) {
+	repo := testutil.NewRepo(t)
+	testutil.Git(t, repo, "commit", "-q", "--allow-empty", "-m", "one")
+	testutil.Git(t, repo, "branch", "old")
+	testutil.Git(t, repo, "commit", "-q", "--allow-empty", "-m", "two")
+	g := gitx.In(context.Background(), repo)
+	if ok, err := g.IsAncestor("old", "HEAD"); !ok || err != nil {
+		t.Errorf("old is an ancestor of HEAD: got %v, %v", ok, err)
+	}
+	if ok, err := g.IsAncestor("HEAD", "old"); ok || err != nil {
+		t.Errorf("HEAD is not an ancestor of old: got %v, %v", ok, err)
+	}
+	if _, err := g.IsAncestor("nope", "HEAD"); err == nil {
+		t.Error("an unknown ref must be an error, not false")
+	}
+}
+
 func TestAddOptsArgs(t *testing.T) {
 	cases := []struct {
 		o    gitx.AddOpts

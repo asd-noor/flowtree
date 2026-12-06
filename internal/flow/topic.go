@@ -40,7 +40,7 @@ func entryOf(e *Env, k Kind, b, current string, verbose bool) Entry {
 		}
 		return en
 	}
-	en.Name = WorkArg(e, b)
+	en.Name, en.Path = WorkArg(e, b), "-" // "-": no directory, keeps the columns aligned
 	if w, ok, err := e.WorktreeOf(b); err == nil && ok {
 		en.Path = w.Path
 	}

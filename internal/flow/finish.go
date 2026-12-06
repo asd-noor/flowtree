@@ -101,7 +101,7 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 			if err := MergeInto(e, parent, branch, FastForward, ""); err != nil {
 				return err
 			}
-			e.Say("\nSummary of actions:\n- The work branch '%s' was rebased onto '%s' and merged into it", branch, parent)
+			e.Say("\nSummary of actions:\n- The work copy '%s' was rebased onto '%s' and merged into it", WorkArg(e, branch), parent)
 			return nil
 		}),
 		trackStep(parent),

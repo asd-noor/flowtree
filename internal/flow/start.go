@@ -175,7 +175,7 @@ func checkStartRemote(e *Env, o StartOpts, branch, base string) error {
 func createDesc(k Kind, branch, base, dir string) string {
 	switch {
 	case k == Work:
-		return fmt.Sprintf("create branch %s from %s in a new worktree", branch, base)
+		return fmt.Sprintf("create a work copy of %s in a new worktree", base)
 	case dir != "":
 		return fmt.Sprintf("create branch %s from %s in a new worktree at %s", branch, base, dir)
 	case k == Release:
@@ -220,6 +220,11 @@ func finishCmd(e *Env, k Kind, task int, name, branch string) string {
 }
 
 func printStartSummary(e *Env, k Kind, task int, name, branch, base, path string) {
+	if k == Work {
+		e.Say("\nSummary of actions:\n- A new work copy of '%s' was created at '%s'", base, path)
+		e.Say("Now, edit and commit there. When done, use:\n\n     %s\n", finishCmd(e, k, task, name, branch))
+		return
+	}
 	e.Say("\nSummary of actions:\n- A new branch '%s' was created, based on '%s'\n%s", branch, base, placement(e, k, task, branch, path))
 	e.Say("%s", nextStep(e, k, task, name, branch))
 }

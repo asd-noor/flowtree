@@ -11,8 +11,9 @@ import (
 type Entry struct {
 	Name    string
 	Branch  string
+	Path    string // the worktree directory; empty when it has none
 	Current bool   // checked out in the worktree the command runs in
-	State   string // only filled in when asked for
+	State   string // only filled in when asked for; for a work copy, its branch
 }
 
 // List returns the branches of kind k; verbose adds how each relates to its base.
@@ -24,12 +25,29 @@ func List(e *Env, k Kind, verbose bool) ([]Entry, error) {
 	current := currentBranch(e)
 	entries := make([]Entry, len(branches))
 	for i, b := range branches {
-		entries[i] = Entry{Name: e.S.Name(k, b), Branch: b, Current: b == current}
-		if verbose {
-			entries[i].State = stateOf(e.MainGit(), b, e.S.BaseOf(k, b))
-		}
+		entries[i] = entryOf(e, k, b, current, verbose)
 	}
 	return entries, nil
+}
+
+// entryOf describes one branch. A work copy is named "<n>/<subtask>" and shows its directory (and,
+// verbose, its branch); the other kinds show how they stand against their base.
+func entryOf(e *Env, k Kind, b, current string, verbose bool) Entry {
+	en := Entry{Name: e.S.Name(k, b), Branch: b, Current: b == current}
+	if k != Work {
+		if verbose {
+			en.State = stateOf(e.MainGit(), b, e.S.BaseOf(k, b))
+		}
+		return en
+	}
+	en.Name = WorkArg(e, b)
+	if w, ok, err := e.WorktreeOf(b); err == nil && ok {
+		en.Path = w.Path
+	}
+	if verbose {
+		en.State = b
+	}
+	return en
 }
 
 func currentBranch(e *Env) string {

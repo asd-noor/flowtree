@@ -26,7 +26,9 @@ func Cleanup(e *Env, branch string, o CleanupOpts) error {
 		if _, err := g("branch", "-q", "-D", branch); err != nil {
 			return err
 		}
-		e.Say("- Branch '%s' has been locally deleted", branch)
+		if k, _ := e.S.KindOf(branch); k != Work {
+			e.Say("- Branch '%s' has been locally deleted", branch)
+		}
 	}
 	if !o.KeepRemote && e.HasRemote() && gitx.RemoteBranchExists(g, e.S.Remote, branch) {
 		if _, err := g("push", "-q", e.S.Remote, "--delete", branch); err != nil {

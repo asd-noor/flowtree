@@ -155,19 +155,25 @@ func syncOnto(e *Env, branch, onto string) (string, error) {
 
 func rebaseIn(e *Env, dir, branch, onto string) error {
 	if _, err := e.Git(dir)("rebase", onto); err != nil {
-		_ = e.Git(dir).Ok("rebase", "--abort")
-		return fmt.Errorf("could not rebase '%s' onto '%s' (aborted, nothing changed); if it is a conflict, rebase manually in '%s' "+
-			"(git rebase %s), then re-run: flowtree work finish %s\n%w", branch, onto, dir, onto, WorkArg(e, branch), err)
+		return fmt.Errorf("could not rebase '%s' onto '%s' (%s); if it is a conflict, rebase manually in '%s' "+
+			"(git rebase %s), then re-run: flowtree work finish %s\n%w", branch, onto, abortOutcome(e, dir, "rebase"), dir, onto, WorkArg(e, branch), err)
 	}
 	return nil
+}
+
+// abortOutcome aborts the failed verb ("merge" or "rebase") in dir and says how that went.
+func abortOutcome(e *Env, dir, verb string) string {
+	if _, err := e.Git(dir)(verb, "--abort"); err != nil {
+		return "the " + verb + " could not be aborted, check the worktree: " + err.Error()
+	}
+	return "aborted, nothing changed"
 }
 
 func mergeOnto(e *Env, dir, branch, onto string) error {
 	msg := fmt.Sprintf("Merge branch '%s' into %s", onto, branch)
 	if _, err := e.Git(dir)("merge", "--no-ff", "-m", msg, onto); err != nil {
-		_ = e.Git(dir).Ok("merge", "--abort")
-		return fmt.Errorf("could not merge '%s' into '%s' (aborted, nothing changed); if it is a conflict, merge manually in '%s' "+
-			"(git merge %s), then re-run: flowtree work finish %s\n%w", onto, branch, dir, onto, WorkArg(e, branch), err)
+		return fmt.Errorf("could not merge '%s' into '%s' (%s); if it is a conflict, merge manually in '%s' "+
+			"(git merge %s), then re-run: flowtree work finish %s\n%w", onto, branch, abortOutcome(e, dir, "merge"), dir, onto, WorkArg(e, branch), err)
 	}
 	return nil
 }

@@ -75,18 +75,18 @@ func mainRow(s Settings, main, branch string) SwitchTarget {
 		shown = "detached"
 	}
 	t := SwitchTarget{Key: MainKey, Label: fmt.Sprintf("@  [%s]", shown), Dir: main, Branch: branch, Action: GoDir}
-	if s.longLived(branch) {
+	if s.MainMayHold(branch) {
 		t.Alt = branch // so `switch develop` finds the main worktree while it is on develop
 	}
 	return t
 }
 
 func strayRow(s Settings, mainBranch string) []SwitchTarget {
-	if !s.isTopic(mainBranch) {
+	if !s.isTopic(mainBranch) || s.MainMayHold(mainBranch) {
 		return nil
 	}
 	return []SwitchTarget{{
-		Key: mainBranch, Label: mainBranch + "  (checked out in the main worktree; will be moved out)",
+		Key: mainBranch, Label: mainBranch + strayNote(s, mainBranch),
 		Branch: mainBranch, Alt: s.shortName(mainBranch), Action: Ensure,
 	}}
 }
@@ -119,10 +119,24 @@ func branchRows(s Settings, branches []string, seen map[string]bool) []SwitchTar
 		case s.longLived(b):
 			out = append(out, SwitchTarget{Key: b, Label: b + "  (moves the main worktree here)", Branch: b, Alt: s.shortName(b), Action: MoveMain})
 		case s.isTopic(b):
-			out = append(out, SwitchTarget{Key: b, Label: b + "  (no worktree yet; one is created)", Branch: b, Alt: s.shortName(b), Action: Ensure})
+			out = append(out, SwitchTarget{Key: b, Label: b + noWorktreeNote(s, b), Branch: b, Alt: s.shortName(b), Action: Ensure})
 		}
 	}
 	return out
+}
+
+func strayNote(s Settings, b string) string {
+	if k, _ := s.KindOf(b); k == Work {
+		return "  (checked out in the main worktree; will be moved out)"
+	}
+	return "  (checked out in the main worktree; it belongs elsewhere)"
+}
+
+func noWorktreeNote(s Settings, b string) string {
+	if k, _ := s.KindOf(b); k == Work {
+		return "  (no worktree yet; one is created)"
+	}
+	return "  (no worktree; create one with -w DIR)"
 }
 
 // longLived: the branches the main worktree may rest on.

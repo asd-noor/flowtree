@@ -46,7 +46,7 @@ func TestFinishRefusesWhenMainCannotReturnToDevelop(t *testing.T) {
 // (without the failing option) completes. Skipped where signing happens to work.
 func TestFailedTagReportsAndRerunCompletes(t *testing.T) {
 	repo := flowRepo(t)
-	Run(t, repo, "release", "start", "1.0.0").MustSucceed(t)
+	startRelease(t, repo, "1.0.0")
 	wt := worktreeDir(repo, "release/1.0.0")
 	commitFile(t, wt, "CHANGELOG.md")
 

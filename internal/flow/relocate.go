@@ -51,13 +51,14 @@ func PlanRelocate(wts []gitx.Worktree, s Settings, cfg config.Config, main, cwd 
 	return plan, nil
 }
 
-// relocatable: the main worktree never moves, and only topic branches live under the base directory.
+// relocatable: only work copies live under the base directory. The main worktree, worktrees the user
+// placed with -w and old regular, hotfix and release worktrees stay where they are.
 func relocatable(s Settings, w gitx.Worktree) bool {
 	if w.Main || w.Branch == "" {
 		return false
 	}
-	_, topic := s.KindOf(w.Branch)
-	return topic
+	k, ok := s.KindOf(w.Branch)
+	return ok && k == Work
 }
 
 func whySkip(w gitx.Worktree, to string, p Probe) string {

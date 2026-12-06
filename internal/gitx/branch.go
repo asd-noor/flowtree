@@ -95,6 +95,17 @@ func CurrentBranch(g Git) string {
 	return out
 }
 
+// CreateBranch creates a local branch at start, without a worktree; track sets start as its upstream
+// (a remote-tracking ref).
+func CreateBranch(g Git, name, start string, track bool) error {
+	args := []string{"branch"}
+	if track {
+		args = append(args, "--track")
+	}
+	_, err := g(append(args, name, start)...)
+	return err
+}
+
 // DeleteBranch deletes a local branch (-D when force, else -d).
 func DeleteBranch(g Git, name string, force bool) error {
 	flag := "-d"

@@ -78,36 +78,41 @@ func TestTaskPullFastForwards(t *testing.T) {
 	}
 }
 
-func TestRelocate(t *testing.T) {
+func TestRelocateMovesOnlyWorkCopies(t *testing.T) {
 	repo := flowRepo(t)
 	startRegular(t, repo, "a")
 	startTask(t, repo, "hotfix", "1.0.1")
-	oldA, oldH := worktreeDir(repo, "regular/a"), worktreeDir(repo, "hotfix/1.0.1")
+	Run(t, repo, "work", "start", "-P", "1", "api").MustSucceed(t)
+	oldA, oldH, oldCopy := worktreeDir(repo, "regular/a"), worktreeDir(repo, "hotfix/1.0.1"), worktreeDir(repo, "work/regular/a/api")
 
 	newBase := filepath.Join(filepath.Dir(repo), "moved")
 	Run(t, repo, "config", "baseDir", newBase).MustSucceed(t)
+	newCopy := filepath.Join(newBase, "work/regular/a/api")
 
 	dry := Run(t, repo, "relocate", "-n").MustSucceed(t)
-	if !strings.Contains(dry.Stdout, filepath.Join(newBase, "regular/a")) || !exists(oldA) || exists(filepath.Join(newBase, "regular/a")) {
+	if !strings.Contains(dry.Stdout, newCopy) || !exists(oldCopy) || exists(newCopy) {
 		t.Errorf("dry run should only report:\n%s", dry.Stdout)
 	}
-	// refuses while standing inside a worktree that would move
-	if res := Run(t, oldA, "relocate").MustFail(t); !strings.Contains(res.Stderr, "inside") {
+	// refuses while standing inside a copy that would move
+	if res := Run(t, oldCopy, "relocate").MustFail(t); !strings.Contains(res.Stderr, "inside") {
 		t.Errorf("stderr = %q", res.Stderr)
 	}
 
 	Run(t, repo, "relocate").MustSucceed(t)
-	for _, b := range []string{"regular/a", "hotfix/1.0.1"} {
-		if !exists(filepath.Join(newBase, filepath.FromSlash(b), "README.md")) {
-			t.Errorf("%s was not moved under %s", b, newBase)
-		}
+	if !exists(filepath.Join(newCopy, "README.md")) || exists(oldCopy) {
+		t.Errorf("the copy was not moved to %s", newCopy)
 	}
-	if exists(oldA) || exists(oldH) || exists(filepath.Dir(oldA)) {
-		t.Error("old locations (and their empty parents) should be gone")
+	if !exists(oldA) || !exists(oldH) {
+		t.Error("regular and hotfix worktrees must stay where they are")
 	}
 	if res := Run(t, repo, "relocate").MustSucceed(t); !strings.Contains(res.Stdout, "Nothing to relocate") {
 		t.Errorf("stdout = %q", res.Stdout)
 	}
-	// git still knows where they are, so commands keep working
-	Run(t, repo, "task", "checkout", "1").MustSucceed(t)
+	// git still knows where everything is, so commands keep working
+	if got := strings.TrimSpace(Run(t, repo, "task", "checkout", "1").MustSucceed(t).Stdout); got != oldA {
+		t.Errorf("checkout printed %q, want the old worktree %s", got, oldA)
+	}
+	if got := strings.TrimSpace(Run(t, repo, "work", "checkout", "1/api").MustSucceed(t).Stdout); got != newCopy {
+		t.Errorf("work checkout printed %q, want %s", got, newCopy)
+	}
 }

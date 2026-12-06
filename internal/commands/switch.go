@@ -87,8 +87,16 @@ func switchPreview(e *flow.Env, t flow.SwitchTarget) func() string {
 		if t.Action == flow.MoveMain {
 			return fmt.Sprintf("The main worktree will be moved onto '%s'.\n\n%s", t.Branch, logPreview(e.MainGit(), t.Branch))
 		}
-		return fmt.Sprintf("'%s' has no worktree yet; one will be created.\n\n%s", t.Branch, logPreview(e.MainGit(), t.Branch))
+		return fmt.Sprintf("%s\n\n%s", noWorktreeText(e, t.Branch), logPreview(e.MainGit(), t.Branch))
 	}
+}
+
+// noWorktreeText says what selecting a branch without a worktree does: only a work copy gets one.
+func noWorktreeText(e *flow.Env, branch string) string {
+	if k, _ := e.S.KindOf(branch); k == flow.Work {
+		return fmt.Sprintf("'%s' has no worktree yet; one will be created.", branch)
+	}
+	return fmt.Sprintf("'%s' has no worktree; create one with -w DIR (see 'flowtree task checkout').", branch)
 }
 
 // dirPreview is the path, `git status -sb` and the last commits of a worktree.

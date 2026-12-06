@@ -154,14 +154,14 @@ func TestCheckSync(t *testing.T) {
 	}
 }
 
-func TestEnsureWorktreeEvacuatesMain(t *testing.T) {
+func TestEnsureWorktreeEvacuatesWorkCopyFromMain(t *testing.T) {
 	e, repo := setup(t)
-	testutil.Git(t, repo, "checkout", "-q", "-b", "regular/x", "develop")
-	dir, err := flow.EnsureWorktree(e, "regular/x")
+	testutil.Git(t, repo, "checkout", "-q", "-b", "work/regular/p/x", "develop")
+	dir, err := flow.EnsureWorktree(e, "work/regular/p/x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dir == repo || !strings.HasSuffix(dir, "worktrees/regular/x") {
+	if dir == repo || !strings.HasSuffix(dir, "worktrees/work/regular/p/x") {
 		t.Errorf("worktree at %s", dir)
 	}
 	if got := gitx.CurrentBranch(e.MainGit()); got != "develop" {
@@ -169,15 +169,76 @@ func TestEnsureWorktreeEvacuatesMain(t *testing.T) {
 	}
 }
 
-func TestReleaseGetsWorktree(t *testing.T) {
+func TestSecondaryBranchesGetAWorktreeOnlyAtADir(t *testing.T) {
 	e, repo := setup(t)
-	testutil.Git(t, repo, "branch", "release/1.0", "develop")
-	dir, err := flow.EnsureWorktree(e, "release/1.0")
-	if err != nil || !strings.HasSuffix(dir, "worktrees/release/1.0") {
-		t.Fatalf("%s %v", dir, err)
+	testutil.Git(t, repo, "branch", "regular/x", "develop")
+	if _, err := flow.EnsureWorktree(e, "regular/x"); err == nil || !strings.Contains(err.Error(), "-w DIR") {
+		t.Fatalf("no worktree must be made unasked: %v", err)
+	}
+	dir := filepath.Join(t.TempDir(), "x")
+	got, err := flow.CheckoutAt(e, "regular/x", dir)
+	if err != nil || got != dir {
+		t.Fatalf("%s %v", got, err)
+	}
+	if again, err := flow.EnsureWorktree(e, "regular/x"); err != nil || again != dir {
+		t.Errorf("an existing worktree is used wherever it is: %s %v", again, err)
+	}
+	if _, err := flow.CheckoutAt(e, "regular/x", filepath.Join(t.TempDir(), "y")); err == nil {
+		t.Error("a second directory for the same branch must be refused")
+	}
+}
+
+func TestStrayRegularInMainIsMovedOnlyForADir(t *testing.T) {
+	e, repo := setup(t)
+	testutil.Git(t, repo, "checkout", "-q", "-b", "regular/x", "develop")
+	if _, err := flow.EnsureWorktree(e, "regular/x"); err == nil {
+		t.Fatal("expected a hint")
+	}
+	if got := gitx.CurrentBranch(e.MainGit()); got != "regular/x" {
+		t.Fatalf("a refused lookup must leave the main worktree on %q", got)
+	}
+	dir := filepath.Join(t.TempDir(), "x")
+	if got, err := flow.CheckoutAt(e, "regular/x", dir); err != nil || got != dir {
+		t.Fatalf("%s %v", got, err)
 	}
 	if got := gitx.CurrentBranch(e.MainGit()); got != "develop" {
 		t.Errorf("main on %q, want develop", got)
+	}
+}
+
+func TestOpenReleaseMayRestInMain(t *testing.T) {
+	e, repo := setup(t)
+	testutil.Git(t, repo, "checkout", "-q", "-b", "release/1.0", "develop")
+	if dir, err := flow.EnsureWorktree(e, "release/1.0"); err != nil || dir != repo {
+		t.Fatalf("%s %v", dir, err)
+	}
+	if got := gitx.CurrentBranch(e.MainGit()); got != "release/1.0" {
+		t.Errorf("main moved to %q", got)
+	}
+}
+
+func TestReleaseGetsAWorktreeOnlyAtADir(t *testing.T) {
+	e, repo := setup(t)
+	testutil.Git(t, repo, "branch", "release/1.0", "develop")
+	if _, err := flow.EnsureWorktree(e, "release/1.0"); err == nil || !strings.Contains(err.Error(), "release checkout 1.0 -w DIR") {
+		t.Fatalf("%v", err)
+	}
+	dir := filepath.Join(t.TempDir(), "r")
+	if got, err := flow.CheckoutAt(e, "release/1.0", dir); err != nil || got != dir {
+		t.Fatalf("%s %v", got, err)
+	}
+	if got := gitx.CurrentBranch(e.MainGit()); got != "develop" {
+		t.Errorf("main on %q, want develop", got)
+	}
+}
+
+func TestCreateWorktreePathIsRelativeToTheWorkingDirectory(t *testing.T) {
+	e, repo := setup(t)
+	testutil.Git(t, repo, "branch", "regular/x", "develop")
+	e.Cwd = t.TempDir()
+	dir, err := flow.CreateWorktree(e, "regular/x", gitx.AddOpts{Path: "sub/x", Commitish: "regular/x"})
+	if want := filepath.Join(e.Cwd, "sub", "x"); err != nil || dir != want {
+		t.Fatalf("%s %v, want %s", dir, err, want)
 	}
 }
 
@@ -203,7 +264,7 @@ func TestResolveTopic(t *testing.T) {
 	if _, err := flow.ResolveTopic(e, flow.Regular, ""); err == nil { // cwd is the main worktree on develop
 		t.Error("no name outside a topic worktree should fail")
 	}
-	wt, _ := flow.EnsureWorktree(e, "regular/login")
+	wt, _ := flow.CreateWorktree(e, "regular/login", gitx.AddOpts{Commitish: "regular/login"})
 	e.Cwd = filepath.Join(wt, "sub")
 	if got, err := flow.ResolveTopic(e, flow.Regular, ""); err != nil || got != "regular/login" {
 		t.Errorf("inferred from cwd: %q %v", got, err)
@@ -235,5 +296,25 @@ func TestPlanStartNeedsATaskForRegularAndHotfix(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "task start") {
 			t.Errorf("%s: err = %v", k, err)
 		}
+	}
+}
+
+func TestPullAndRebaseWithoutWorktreeFailAtPlanTime(t *testing.T) {
+	e, repo := setup(t)
+	testutil.Git(t, repo, "branch", "regular/x", "develop")
+	if _, err := flow.PlanPull(e, "x"); err == nil || !strings.Contains(err.Error(), "-w DIR") {
+		t.Errorf("pull: %v", err)
+	}
+	if _, err := flow.PlanRebase(e, flow.RebaseOpts{Name: "x"}); err == nil || !strings.Contains(err.Error(), "-w DIR") {
+		t.Errorf("rebase: %v", err)
+	}
+}
+
+func TestReleaseInMainRefusesASeparateDirWithAClearError(t *testing.T) {
+	e, repo := setup(t)
+	testutil.Git(t, repo, "checkout", "-q", "-b", "release/1.0", "develop")
+	_, err := flow.CheckoutAt(e, "release/1.0", filepath.Join(t.TempDir(), "r"))
+	if err == nil || !strings.Contains(err.Error(), "main checkout") {
+		t.Fatalf("%v", err)
 	}
 }

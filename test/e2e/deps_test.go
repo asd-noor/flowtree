@@ -31,7 +31,7 @@ func depTasks(t *testing.T, repo string, extra ...string) map[int]depView {
 // finishTask starts task id as branch name, commits and finishes it, so it is done.
 func finishTask(t *testing.T, repo string, id, name string) {
 	t.Helper()
-	Run(t, repo, "task", "start", id, name).MustSucceed(t)
+	Run(t, repo, "task", "start", "-w", worktreeDir(repo, "regular/"+name), id, name).MustSucceed(t)
 	commitFile(t, worktreeDir(repo, "regular/"+name), name+".txt")
 	Run(t, repo, "task", "finish", id).MustSucceed(t)
 }
@@ -114,7 +114,7 @@ func TestNeedsPromptMergeHint(t *testing.T) {
 	Run(t, repo, "task", "add", "A").MustSucceed(t)
 	Run(t, repo, "task", "add", "B").MustSucceed(t)
 	Run(t, repo, "task", "add", "--needs", "1,2", "C").MustSucceed(t)
-	Run(t, repo, "task", "start", "1", "a").MustSucceed(t)
+	Run(t, repo, "task", "start", "-w", worktreeDir(repo, "regular/a"), "1", "a").MustSucceed(t)
 
 	p := Run(t, repo, "task", "prompt", "3").MustSucceed(t).Stdout
 	for _, want := range []string{"## Needs", "#1 (doing)", "git merge regular/a", "#2 (todo): not started"} {
@@ -132,7 +132,7 @@ func TestNeedsWarnOnStartAndFinish(t *testing.T) {
 	Run(t, repo, "task", "add", "A").MustSucceed(t)
 	Run(t, repo, "task", "add", "--needs", "1", "B").MustSucceed(t)
 
-	res := Run(t, repo, "task", "start", "2", "b").MustSucceed(t)
+	res := Run(t, repo, "task", "start", "-w", worktreeDir(repo, "regular/b"), "2", "b").MustSucceed(t)
 	if !strings.Contains(res.Stderr, "Warning: task #2 has unfinished needs: #1 (todo)") {
 		t.Errorf("start stderr: %q", res.Stderr)
 	}

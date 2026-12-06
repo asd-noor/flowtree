@@ -154,13 +154,14 @@ func newTaskPullCmd(d Deps) *cobra.Command {
 }
 
 func newTaskCheckoutCmd(d Deps) *cobra.Command {
-	return &cobra.Command{
-		Use:   "checkout <n>",
-		Short: "Print the directory of the task's branch, creating its worktree if needed",
+	var wt string
+	cmd := &cobra.Command{
+		Use:   "checkout [-w DIR] <n>",
+		Short: "Print the directory of the task's branch; -w DIR creates a worktree there if it has none",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withTask(cmd.Context(), d, args, func(e *flow.Env, t flow.Task) error {
-				dir, err := flow.Checkout(e, t.Kind, t.Name(e))
+				dir, err := flow.Checkout(e, t.Kind, t.Name(e), wt)
 				if err == nil {
 					d.Printf("%s\n", dir)
 				}
@@ -168,6 +169,8 @@ func newTaskCheckoutCmd(d Deps) *cobra.Command {
 			})
 		},
 	}
+	bindWorktreeFlag(cmd.Flags(), &wt)
+	return cmd
 }
 
 func newTaskDeleteCmd(d Deps) *cobra.Command {
@@ -236,11 +239,12 @@ func checkFinishFlags(f *pflag.FlagSet, t flow.Task) error {
 }
 
 func newTaskTrackCmd(d Deps) *cobra.Command {
-	return &cobra.Command{
-		Use:   "track <n> <remote branch>",
-		Short: "Check out a branch that exists on the remote and link it to an existing task",
+	var dir string
+	cmd := &cobra.Command{
+		Use:   "track [-w DIR] <n> <remote branch>",
+		Short: "Create a local branch for one that exists on the remote and link it to an existing task",
 		Long: "The task must exist, have no branch and be of the branch's type (regular/... or hotfix/...).\n" +
-			"No task is created.",
+			"No task is created. Only the branch is created; -w DIR also gives it a worktree there.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseID(args[0])
@@ -248,10 +252,12 @@ func newTaskTrackCmd(d Deps) *cobra.Command {
 				return err
 			}
 			return runPlan(cmd.Context(), d, false, func(e *flow.Env) ([]flow.Step, error) {
-				return flow.PlanTaskTrack(e, id, args[1])
+				return flow.PlanTaskTrack(e, id, args[1], dir)
 			})
 		},
 	}
+	bindWorktreeFlag(cmd.Flags(), &dir)
+	return cmd
 }
 
 // taskBranchCmds are the lifecycle verbs of a task's branch.

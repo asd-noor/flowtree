@@ -196,7 +196,11 @@ func renderEntries(entries []flow.Entry) string {
 		if en.Current {
 			mark = "* "
 		}
-		cols := slices.DeleteFunc([]string{en.Name, en.Path, en.State}, func(s string) bool { return s == "" })
+		cols := []string{en.Name, en.Path, en.State}
+		if en.Path == "" && en.State != "" {
+			cols[1] = "-"
+		}
+		cols = slices.DeleteFunc(cols, func(s string) bool { return s == "" })
 		fmt.Fprintf(tw, "%s%s\n", mark, strings.Join(cols, "\t"))
 	}
 	_ = tw.Flush()

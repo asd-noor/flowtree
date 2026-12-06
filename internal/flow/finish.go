@@ -98,10 +98,11 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 	return Plan(
 		One("rebase "+branch+" onto "+parent, func(e *Env) error { return rebaseOnto(e, branch, parent) }),
 		One("fast-forward "+parent+" to "+branch, func(e *Env) error {
+			arg := WorkArg(e, branch)
 			if err := MergeInto(e, parent, branch, FastForward, ""); err != nil {
 				return err
 			}
-			e.Say("\nSummary of actions:\n- The work copy '%s' was rebased onto '%s' and merged into it", WorkArg(e, branch), parent)
+			e.Say("\nSummary of actions:\n- The work copy '%s' was rebased onto '%s' and merged into it", arg, parent)
 			return nil
 		}),
 		trackStep(parent),

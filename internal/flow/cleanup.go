@@ -26,7 +26,7 @@ func Cleanup(e *Env, branch string, o CleanupOpts) error {
 		if _, err := g("branch", "-q", "-D", branch); err != nil {
 			return err
 		}
-		if k, _ := e.S.KindOf(branch); k != Work {
+		if k, ok := e.S.KindOf(branch); !ok || k != Work {
 			e.Say("- Branch '%s' has been locally deleted", branch)
 		}
 	}

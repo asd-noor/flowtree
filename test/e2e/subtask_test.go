@@ -74,7 +74,7 @@ func TestWorkFinishMergesParentIntoCopyWithMerges(t *testing.T) {
 	want := testutil.Git(t, repo, "rev-list", "--count", "--no-merges", "work/regular/login/api", "regular/login")
 
 	res := Run(t, api, "work", "finish", "1/api").MustSucceed(t)
-	if !strings.Contains(res.Stdout+res.Stderr, "merged onto") {
+	if !strings.Contains(res.Stdout+res.Stderr, "merged in, then was fast-forwarded") {
 		t.Errorf("summary should say merged:\n%s%s", res.Stdout, res.Stderr)
 	}
 	if out := testutil.Git(t, repo, "log", "--merges", "--oneline", "regular/login"); !strings.Contains(out, "merge develop") {
@@ -124,7 +124,7 @@ func TestWorkFinishRebasesDivergedCopy(t *testing.T) {
 	commitFile(t, fwt, "on-feature.txt")
 
 	res := Run(t, api, "work", "finish", "1/api").MustSucceed(t)
-	if !strings.Contains(res.Stdout+res.Stderr, "rebased onto") {
+	if !strings.Contains(res.Stdout+res.Stderr, "was rebased onto") {
 		t.Errorf("summary should say rebased:\n%s%s", res.Stdout, res.Stderr)
 	}
 	if out := testutil.Git(t, repo, "log", "--merges", "--oneline", "regular/login"); out != "" {

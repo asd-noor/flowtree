@@ -61,6 +61,59 @@ func TestWorkFinishKeepsMergeOfDevelop(t *testing.T) {
 	}
 }
 
+func TestWorkFinishMergesParentIntoCopyWithMerges(t *testing.T) {
+	repo := flowRepo(t)
+	startRegular(t, repo, "login")
+	fwt := worktreeDir(repo, "regular/login")
+	Run(t, repo, "work", "start", "-P", "1", "api").MustSucceed(t)
+	api := worktreeDir(repo, "work/regular/login/api")
+	commitFile(t, api, "api.txt")
+	commitFile(t, repo, "dev.txt")
+	testutil.Git(t, api, "merge", "--no-ff", "-m", "merge develop", "develop")
+	commitFile(t, fwt, "on-feature.txt")
+	want := testutil.Git(t, repo, "rev-list", "--count", "--no-merges", "work/regular/login/api", "regular/login")
+
+	res := Run(t, api, "work", "finish", "1/api").MustSucceed(t)
+	if !strings.Contains(res.Stdout+res.Stderr, "merged onto") {
+		t.Errorf("summary should say merged:\n%s%s", res.Stdout, res.Stderr)
+	}
+	if out := testutil.Git(t, repo, "log", "--merges", "--oneline", "regular/login"); !strings.Contains(out, "merge develop") {
+		t.Errorf("the copy's merge commit must survive, merges:\n%s", out)
+	}
+	if got := testutil.Git(t, repo, "rev-list", "--count", "--no-merges", "regular/login"); got != want {
+		t.Errorf("non-merge commits %s, want %s (no duplicates)", got, want)
+	}
+	if !exists(fwt+"/api.txt") || !exists(fwt+"/on-feature.txt") {
+		t.Error("parent should have both commits")
+	}
+}
+
+func TestWorkFinishConflictingMergeChangesNothing(t *testing.T) {
+	repo := flowRepo(t)
+	startRegular(t, repo, "login")
+	fwt := worktreeDir(repo, "regular/login")
+	Run(t, repo, "work", "start", "-P", "1", "api").MustSucceed(t)
+	api := worktreeDir(repo, "work/regular/login/api")
+	commitFile(t, api, "x.txt")
+	commitFile(t, repo, "dev.txt")
+	testutil.Git(t, api, "merge", "--no-ff", "-m", "merge develop", "develop")
+	testutil.WriteFile(t, api+"/same.txt", "api")
+	testutil.Git(t, api, "add", "same.txt")
+	testutil.Git(t, api, "commit", "-m", "api same")
+	testutil.WriteFile(t, fwt+"/same.txt", "parent")
+	testutil.Git(t, fwt, "add", "same.txt")
+	testutil.Git(t, fwt, "commit", "-m", "parent same")
+	tip := testutil.Git(t, repo, "rev-parse", "work/regular/login/api")
+
+	Run(t, api, "work", "finish", "1/api").MustFail(t)
+	if got := testutil.Git(t, repo, "rev-parse", "work/regular/login/api"); got != tip {
+		t.Error("the copy must be unchanged after a conflict")
+	}
+	if out := testutil.Git(t, api, "status", "--porcelain"); out != "" {
+		t.Errorf("merge must be aborted, status:\n%s", out)
+	}
+}
+
 func TestWorkFinishRebasesDivergedCopy(t *testing.T) {
 	repo := flowRepo(t)
 	startRegular(t, repo, "login")

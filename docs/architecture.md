@@ -76,9 +76,11 @@ command asks the shell to change directory.
 
 ## Layout rules and safe merging
 
-`flow/layout.go` enforces the main-checkout rule: `EnsureWorktree` creates (or finds) a worktree for a topic
-branch and evacuates the main checkout if the branch was checked out there; `SwitchMain` checks out master or
-develop in the main worktree, requiring it to be clean.
+`flow/layout.go` enforces the main-checkout rule: `EnsureWorktree` creates (or finds) the worktree of a work copy and
+evacuates the main checkout if the copy was checked out there; `CheckoutAt` returns the worktree of a regular, hotfix
+or release branch and only creates one at the `-w DIR` the user gave; `SwitchMain` checks out master or develop (or a
+new release) in the main worktree, requiring it to be clean. `flow/checkout.go` chooses the work copy for
+`task checkout` and `switch`.
 
 `flow/merge.go` is why `finish` never disturbs you. `RunOn(branch, fn)` runs `fn` in the worktree that has the
 branch checked out (which must be clean), or in a throwaway worktree created in the temp directory and always

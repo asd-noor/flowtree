@@ -101,6 +101,7 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 			return err
 		}),
 		One("fast-forward "+parent+" to "+branch, func(e *Env) error {
+			arg := WorkArg(e, branch)
 			if err := MergeInto(e, parent, branch, FastForward, ""); err != nil {
 				return err
 			}
@@ -108,7 +109,7 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 			if synced != "" {
 				how = synced
 			}
-			e.Say("\nSummary of actions:\n- The work branch '%s' %s", branch, how)
+			e.Say("\nSummary of actions:\n- The work copy '%s' %s", arg, how)
 			return nil
 		}),
 		trackStep(parent),

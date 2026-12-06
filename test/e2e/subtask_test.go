@@ -61,6 +61,27 @@ func TestWorkFinishKeepsMergeOfDevelop(t *testing.T) {
 	}
 }
 
+func TestWorkFinishRebasesDivergedCopy(t *testing.T) {
+	repo := flowRepo(t)
+	startRegular(t, repo, "login")
+	fwt := worktreeDir(repo, "regular/login")
+	Run(t, repo, "work", "start", "-P", "1", "api").MustSucceed(t)
+	api := worktreeDir(repo, "work/regular/login/api")
+	commitFile(t, api, "api.txt")
+	commitFile(t, fwt, "on-feature.txt")
+
+	res := Run(t, api, "work", "finish", "1/api").MustSucceed(t)
+	if !strings.Contains(res.Stdout+res.Stderr, "rebased onto") {
+		t.Errorf("summary should say rebased:\n%s%s", res.Stdout, res.Stderr)
+	}
+	if out := testutil.Git(t, repo, "log", "--merges", "--oneline", "regular/login"); out != "" {
+		t.Errorf("diverged copy must be rebased, found merges:\n%s", out)
+	}
+	if !exists(fwt+"/api.txt") || !exists(fwt+"/on-feature.txt") {
+		t.Error("parent should have both commits")
+	}
+}
+
 func TestWorkStartNeedsAParent(t *testing.T) {
 	repo := flowRepo(t)
 	if res := Run(t, repo, "work", "start", "x").MustFail(t); !strings.Contains(res.Stderr, "no parent given") {

@@ -95,13 +95,21 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 			return nil, err
 		}
 	}
+	var rebased bool
 	return Plan(
-		One("rebase "+branch+" onto "+parent, func(e *Env) error { return rebaseOnto(e, branch, parent) }),
+		One("rebase "+branch+" onto "+parent+" unless already on top", func(e *Env) (err error) {
+			rebased, err = rebaseOnto(e, branch, parent)
+			return err
+		}),
 		One("fast-forward "+parent+" to "+branch, func(e *Env) error {
 			if err := MergeInto(e, parent, branch, FastForward, ""); err != nil {
 				return err
 			}
-			e.Say("\nSummary of actions:\n- The work branch '%s' was rebased onto '%s' and merged into it", branch, parent)
+			how := "fast-forwarded"
+			if rebased {
+				how = "rebased onto '" + parent + "' and merged into it"
+			}
+			e.Say("\nSummary of actions:\n- The work branch '%s' was %s", branch, how)
 			return nil
 		}),
 		trackStep(parent),
@@ -111,24 +119,25 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 }
 
 // rebaseOnto rebases branch onto onto inside its worktree, creating the worktree if needed; it does
-// nothing when onto is already an ancestor of branch. A conflict aborts the rebase, so nothing changes.
-func rebaseOnto(e *Env, branch, onto string) error {
-	if e.MainGit().Ok("merge-base", "--is-ancestor", onto, branch) {
-		return nil // already on top of onto: rebasing would flatten merge commits the copy made
+// nothing when onto is already an ancestor of branch, and reports whether it rebased. A conflict aborts
+// the rebase, so nothing changes.
+func rebaseOnto(e *Env, branch, onto string) (bool, error) {
+	if on, err := e.MainGit().IsAncestor(onto, branch); err != nil || on {
+		return false, err // on top already: rebasing would flatten merge commits the copy made
 	}
 	dir, err := EnsureWorktree(e, branch)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := RequireClean(e, dir); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := e.Git(dir)("rebase", onto); err != nil {
 		_ = e.Git(dir).Ok("rebase", "--abort")
-		return fmt.Errorf("finish was aborted due to conflicts during rebase; rebase manually in '%s' "+
+		return false, fmt.Errorf("finish was aborted due to conflicts during rebase; rebase manually in '%s' "+
 			"(git rebase %s), then re-run: flowtree work finish %s\n%w", dir, onto, WorkArg(e, branch), err)
 	}
-	return nil
+	return true, nil
 }
 
 // mergedUpstream reports whether develop, or its remote copy (a pull request merged on the forge),

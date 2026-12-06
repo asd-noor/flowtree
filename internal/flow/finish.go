@@ -88,14 +88,13 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 	if !gitx.BranchExists(e.MainGit(), parent) {
 		return nil, fmt.Errorf("the parent '%s' of '%s' does not exist", parent, branch)
 	}
-	if w, ok, err := e.WorktreeOf(parent); err != nil {
-		return nil, err
-	} else if ok {
-		if err := RequireClean(e, w.Path); err != nil {
+	// Both worktrees are checked up front so that a refusal never follows a partial merge.
+	for _, b := range []string{parent, branch} {
+		if err := requireCleanIfCheckedOut(e, b); err != nil {
 			return nil, err
 		}
 	}
-	var rebased bool
+	var rebased bool // written by the first step, read by the second; steps run in order
 	return Plan(
 		One("rebase "+branch+" onto "+parent+" unless already on top", func(e *Env) (err error) {
 			rebased, err = rebaseOnto(e, branch, parent)
@@ -118,18 +117,28 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 	), nil
 }
 
+// requireCleanIfCheckedOut fails when branch is checked out somewhere with uncommitted changes.
+func requireCleanIfCheckedOut(e *Env, branch string) error {
+	w, ok, err := e.WorktreeOf(branch)
+	if err != nil || !ok {
+		return err
+	}
+	return RequireClean(e, w.Path)
+}
+
 // rebaseOnto rebases branch onto onto inside its worktree, creating the worktree if needed; it does
 // nothing when onto is already an ancestor of branch, and reports whether it rebased. A conflict aborts
 // the rebase, so nothing changes.
 func rebaseOnto(e *Env, branch, onto string) (bool, error) {
-	if on, err := e.MainGit().IsAncestor(onto, branch); err != nil || on {
-		return false, err // on top already: rebasing would flatten merge commits the copy made
+	on, err := e.MainGit().IsAncestor(onto, branch)
+	if err != nil {
+		return false, fmt.Errorf("checking whether '%s' is on top of '%s': %w", branch, onto, err)
+	}
+	if on {
+		return false, nil // rebasing would flatten merge commits the copy made
 	}
 	dir, err := EnsureWorktree(e, branch)
 	if err != nil {
-		return false, err
-	}
-	if err := RequireClean(e, dir); err != nil {
 		return false, err
 	}
 	if _, err := e.Git(dir)("rebase", onto); err != nil {

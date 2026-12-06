@@ -82,6 +82,24 @@ func TestWorkFinishRebasesDivergedCopy(t *testing.T) {
 	}
 }
 
+func TestWorkFinishRefusesDirtyCopyBeforeMerging(t *testing.T) {
+	repo := flowRepo(t)
+	startRegular(t, repo, "login")
+	fwt := worktreeDir(repo, "regular/login")
+	Run(t, repo, "work", "start", "-P", "1", "api").MustSucceed(t)
+	api := worktreeDir(repo, "work/regular/login/api")
+	commitFile(t, api, "api.txt")
+	testutil.WriteFile(t, api+"/api.txt", "dirty")
+
+	Run(t, api, "work", "finish", "1/api").MustFail(t)
+	if exists(fwt + "/api.txt") {
+		t.Error("the parent must not be touched when the copy is dirty")
+	}
+	if !strings.Contains(branches(t, repo), "work/regular/login/api") {
+		t.Error("the copy must survive a refused finish")
+	}
+}
+
 func TestWorkStartNeedsAParent(t *testing.T) {
 	repo := flowRepo(t)
 	if res := Run(t, repo, "work", "start", "x").MustFail(t); !strings.Contains(res.Stderr, "no parent given") {

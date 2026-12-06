@@ -110,9 +110,12 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 	), nil
 }
 
-// rebaseOnto rebases branch onto onto inside its worktree, creating the worktree if needed. A conflict
-// aborts the rebase, so nothing changes.
+// rebaseOnto rebases branch onto onto inside its worktree, creating the worktree if needed; it does
+// nothing when onto is already an ancestor of branch. A conflict aborts the rebase, so nothing changes.
 func rebaseOnto(e *Env, branch, onto string) error {
+	if e.MainGit().Ok("merge-base", "--is-ancestor", onto, branch) {
+		return nil // already on top of onto: rebasing would flatten merge commits the copy made
+	}
 	dir, err := EnsureWorktree(e, branch)
 	if err != nil {
 		return err

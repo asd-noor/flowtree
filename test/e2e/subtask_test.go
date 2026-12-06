@@ -42,6 +42,25 @@ func TestWorkSubtaskLifecycle(t *testing.T) {
 	}
 }
 
+func TestWorkFinishKeepsMergeOfDevelop(t *testing.T) {
+	repo := flowRepo(t)
+	startRegular(t, repo, "login")
+	Run(t, repo, "work", "start", "-P", "1", "api").MustSucceed(t)
+	api := worktreeDir(repo, "work/regular/login/api")
+	commitFile(t, api, "api.txt")
+	commitFile(t, repo, "dev.txt")
+	testutil.Git(t, api, "merge", "--no-ff", "-m", "merge develop", "develop")
+	before := testutil.Git(t, repo, "rev-list", "--count", "work/regular/login/api")
+
+	Run(t, api, "work", "finish", "1/api").MustSucceed(t)
+	if out := testutil.Git(t, repo, "log", "--merges", "--oneline", "regular/login"); !strings.Contains(out, "merge develop") {
+		t.Errorf("the merge commit must survive work finish, merges:\n%s", out)
+	}
+	if after := testutil.Git(t, repo, "rev-list", "--count", "regular/login"); after != before {
+		t.Errorf("commit count %s, want %s (no duplicates)", after, before)
+	}
+}
+
 func TestWorkStartNeedsAParent(t *testing.T) {
 	repo := flowRepo(t)
 	if res := Run(t, repo, "work", "start", "x").MustFail(t); !strings.Contains(res.Stderr, "no parent given") {

@@ -14,7 +14,8 @@ type SwitchAction int
 const (
 	GoDir    SwitchAction = iota // the directory exists: just go there
 	MoveMain                     // check the branch out in the main worktree
-	Ensure                       // give a topic branch its own worktree (create or repair)
+	Ensure                       // give a work copy or release its own worktree (create or repair)
+	AtTask                       // a regular or hotfix branch without a worktree: go to its work copy
 )
 
 // MainKey is the key of the main worktree row.
@@ -40,7 +41,34 @@ func (e *Env) SwitchTargets() ([]SwitchTarget, error) {
 	if err != nil {
 		return nil, err
 	}
-	return BuildSwitchTargets(e.S, e.Main, wts, branches), nil
+	return withoutCardless(BuildSwitchTargets(e.S, e.Main, wts, branches), cardBranches(e)), nil
+}
+
+// cardBranches is the set of branches that have a task; a board that cannot be read has none.
+func cardBranches(e *Env) map[string]bool {
+	b, err := loadBoard(e)
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, c := range b.Cards {
+		out[c.Branch] = true
+	}
+	return out
+}
+
+// withoutCardless turns an AtTask row whose branch has no task back into a plain Ensure row: there are
+// no work copies to go to, so selecting it only reports where its worktree would be.
+func withoutCardless(ts []SwitchTarget, cards map[string]bool) []SwitchTarget {
+	out := make([]SwitchTarget, len(ts))
+	for i, t := range ts {
+		if t.Action == AtTask && !cards[t.Branch] {
+			t.Action = Ensure
+			t.Label = strings.Replace(t.Label, copyNote, hintNote, 1)
+		}
+		out[i] = t
+	}
+	return out
 }
 
 // BuildSwitchTargets is the pure part of SwitchTargets. Rows, in order: the main worktree, a topic
@@ -87,7 +115,7 @@ func strayRow(s Settings, mainBranch string) []SwitchTarget {
 	}
 	return []SwitchTarget{{
 		Key: mainBranch, Label: mainBranch + strayNote(s, mainBranch),
-		Branch: mainBranch, Alt: s.shortName(mainBranch), Action: Ensure,
+		Branch: mainBranch, Alt: s.shortName(mainBranch), Action: topicAction(s, mainBranch),
 	}}
 }
 
@@ -119,10 +147,19 @@ func branchRows(s Settings, branches []string, seen map[string]bool) []SwitchTar
 		case s.longLived(b):
 			out = append(out, SwitchTarget{Key: b, Label: b + "  (moves the main worktree here)", Branch: b, Alt: s.shortName(b), Action: MoveMain})
 		case s.isTopic(b):
-			out = append(out, SwitchTarget{Key: b, Label: b + noWorktreeNote(s, b), Branch: b, Alt: s.shortName(b), Action: Ensure})
+			out = append(out, SwitchTarget{Key: b, Label: b + noWorktreeNote(s, b), Branch: b, Alt: s.shortName(b), Action: topicAction(s, b)})
 		}
 	}
 	return out
+}
+
+// topicAction is what selecting a topic branch without a worktree does: a regular or hotfix branch is
+// worked in through a work copy, so it only ever leads to one.
+func topicAction(s Settings, b string) SwitchAction {
+	if k, _ := s.KindOf(b); k == Regular || k == Hotfix {
+		return AtTask
+	}
+	return Ensure
 }
 
 func strayNote(s Settings, b string) string {
@@ -132,11 +169,19 @@ func strayNote(s Settings, b string) string {
 	return "  (checked out in the main worktree; it belongs elsewhere)"
 }
 
+const (
+	copyNote = "  (no worktree; goes to a work copy)"
+	hintNote = "  (no worktree; create one with -w DIR)"
+)
+
 func noWorktreeNote(s Settings, b string) string {
 	if k, _ := s.KindOf(b); k == Work {
 		return "  (no worktree yet; one is created)"
 	}
-	return "  (no worktree; create one with -w DIR)"
+	if k, _ := s.KindOf(b); k == Release {
+		return hintNote
+	}
+	return copyNote
 }
 
 // longLived: the branches the main worktree may rest on.
@@ -144,9 +189,12 @@ func (s Settings) longLived(b string) bool { return b != "" && (b == s.Master ||
 
 func (s Settings) isTopic(b string) bool { _, ok := s.KindOf(b); return ok }
 
-// Switch performs the action of t, asks the shell to cd, and returns the directory.
-func Switch(e *Env, t SwitchTarget) (string, error) {
-	dir, err := switchDir(e, t)
+// Switch is SwitchWith for a caller without a terminal.
+func Switch(e *Env, t SwitchTarget) (string, error) { return SwitchWith(e, t, Choice{}) }
+
+// SwitchWith performs the action of t, asks the shell to cd, and returns the directory.
+func SwitchWith(e *Env, t SwitchTarget, c Choice) (string, error) {
+	dir, err := switchDir(e, t, c)
 	if err != nil {
 		return "", err
 	}
@@ -154,7 +202,7 @@ func Switch(e *Env, t SwitchTarget) (string, error) {
 	return dir, nil
 }
 
-func switchDir(e *Env, t SwitchTarget) (string, error) {
+func switchDir(e *Env, t SwitchTarget, c Choice) (string, error) {
 	switch t.Action {
 	case MoveMain:
 		if err := SwitchMain(e, t.Branch); err != nil {
@@ -164,6 +212,8 @@ func switchDir(e *Env, t SwitchTarget) (string, error) {
 		return e.Main, nil
 	case Ensure:
 		return EnsureWorktree(e, t.Branch)
+	case AtTask:
+		return taskOfBranchDir(e, t.Branch, c)
 	}
 	return t.Dir, nil
 }

@@ -35,9 +35,12 @@ in parallel. Its name carries its parent: `work/regular/login/api` belongs to `r
   branch whose worktree you are in (or the parent of the work branch you are in), else, on a terminal, a picker of
   tasks with an open branch. The parent must have a task (`flowtree task sync` adds one). The branch starts from the
   parent's tip. Names must not contain `/`.
-- `work finish <n>/<sub>`: rebases the work branch onto its parent inside its worktree (a conflict aborts the rebase and
-  changes nothing), fast-forwards the parent (in the parent's worktree, which must have no uncommitted changes,
-  or in a throwaway worktree), then removes the work worktree and branch.
+- `work finish <n>/<sub>`: when the parent is already an ancestor of the work branch (including after the copy merged
+  develop) it only fast-forwards, keeping the history as is; otherwise it first brings the work branch up to its parent
+  inside its worktree: a copy that holds any merge commit not already in the parent gets the parent merged in
+  (history kept, no duplicated commits), a linear copy is rebased onto it. A conflict aborts the merge or rebase and
+  changes nothing. The parent is then fast-forwarded (in the parent's worktree, which must have no uncommitted changes, or in a
+  throwaway worktree), and the work worktree and branch are removed.
 - Work branches are local: there is no `work publish`, `track` or `pull`.
 - `work finish`, `checkout` and `delete` take `<n>/<sub>`: task number and subtask name (`12/api`), resolved to
   `work/<task 12's branch>/api`.

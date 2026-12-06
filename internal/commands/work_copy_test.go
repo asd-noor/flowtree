@@ -37,7 +37,7 @@ func TestWorkCopyWording(t *testing.T) {
 	}
 
 	finish := must("work", "finish", "1/api")
-	if !strings.Contains(finish, "The work copy '1/api' was rebased onto 'regular/login'") || strings.Contains(finish, "'work/") {
+	if !strings.Contains(finish, "The work copy '1/api' was fast-forwarded") || strings.Contains(finish, "'work/") {
 		t.Errorf("finish summary: %q", finish)
 	}
 	if empty := must("work", "list"); !strings.Contains(empty, "No work copies exist.") {

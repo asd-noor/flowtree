@@ -88,21 +88,28 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 	if !gitx.BranchExists(e.MainGit(), parent) {
 		return nil, fmt.Errorf("the parent '%s' of '%s' does not exist", parent, branch)
 	}
-	if w, ok, err := e.WorktreeOf(parent); err != nil {
-		return nil, err
-	} else if ok {
-		if err := RequireClean(e, w.Path); err != nil {
+	// Both worktrees are checked up front so that a refusal never follows a partial merge.
+	for _, b := range []string{parent, branch} {
+		if err := requireCleanIfCheckedOut(e, b); err != nil {
 			return nil, err
 		}
 	}
+	var synced string // written by the first step, read by the second; steps run in order
 	return Plan(
-		One("rebase "+branch+" onto "+parent, func(e *Env) error { return rebaseOnto(e, branch, parent) }),
+		One("bring "+branch+" up to "+parent+" (rebase, or merge when it holds merges) unless already on top", func(e *Env) (err error) {
+			synced, err = syncOnto(e, branch, parent)
+			return err
+		}),
 		One("fast-forward "+parent+" to "+branch, func(e *Env) error {
 			arg := WorkArg(e, branch)
 			if err := MergeInto(e, parent, branch, FastForward, ""); err != nil {
 				return err
 			}
-			e.Say("\nSummary of actions:\n- The work copy '%s' was rebased onto '%s' and merged into it", arg, parent)
+			how := "was fast-forwarded"
+			if synced != "" {
+				how = synced
+			}
+			e.Say("\nSummary of actions:\n- The work copy '%s' %s", arg, how)
 			return nil
 		}),
 		trackStep(parent),
@@ -111,20 +118,63 @@ func planFinishWork(e *Env, o FinishOpts, branch string) ([]Step, error) {
 	), nil
 }
 
-// rebaseOnto rebases branch onto onto inside its worktree, creating the worktree if needed. A conflict
-// aborts the rebase, so nothing changes.
-func rebaseOnto(e *Env, branch, onto string) error {
+// requireCleanIfCheckedOut fails when branch is checked out somewhere with uncommitted changes.
+func requireCleanIfCheckedOut(e *Env, branch string) error {
+	w, ok, err := e.WorktreeOf(branch)
+	if err != nil || !ok {
+		return err
+	}
+	return RequireClean(e, w.Path)
+}
+
+// syncOnto makes onto an ancestor of branch inside branch's worktree (created if needed), so the parent
+// can fast-forward. It does nothing when onto is already an ancestor. A copy holding merge commits gets
+// onto merged in (a rebase would flatten them); a linear copy is rebased. It returns the summary
+// phrase for what it did, or "" when it did nothing. A conflict aborts the operation, so nothing changes.
+func syncOnto(e *Env, branch, onto string) (string, error) {
+	g := e.MainGit()
+	on, err := g.IsAncestor(onto, branch)
+	if err != nil {
+		return "", fmt.Errorf("checking whether '%s' is on top of '%s': %w", branch, onto, err)
+	}
+	if on {
+		return "", nil
+	}
+	n, err := g("rev-list", "--merges", "--count", onto+".."+branch)
+	if err != nil {
+		return "", fmt.Errorf("looking for merge commits in '%s': %w", branch, err)
+	}
 	dir, err := EnsureWorktree(e, branch)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := RequireClean(e, dir); err != nil {
-		return err
+	if strings.TrimSpace(n) != "0" {
+		return "had '" + onto + "' merged in, then was fast-forwarded", mergeOnto(e, dir, branch, onto)
 	}
+	return "was rebased onto '" + onto + "', then fast-forwarded", rebaseIn(e, dir, branch, onto)
+}
+
+func rebaseIn(e *Env, dir, branch, onto string) error {
 	if _, err := e.Git(dir)("rebase", onto); err != nil {
-		_ = e.Git(dir).Ok("rebase", "--abort")
-		return fmt.Errorf("finish was aborted due to conflicts during rebase; rebase manually in '%s' "+
-			"(git rebase %s), then re-run: flowtree work finish %s\n%w", dir, onto, WorkArg(e, branch), err)
+		return fmt.Errorf("could not rebase '%s' onto '%s' (%s); if it is a conflict, rebase manually in '%s' "+
+			"(git rebase %s), then re-run: flowtree work finish %s\n%w", branch, onto, abortOutcome(e, dir, "rebase"), dir, onto, WorkArg(e, branch), err)
+	}
+	return nil
+}
+
+// abortOutcome aborts the failed verb ("merge" or "rebase") in dir and says how that went.
+func abortOutcome(e *Env, dir, verb string) string {
+	if _, err := e.Git(dir)(verb, "--abort"); err != nil {
+		return "the " + verb + " could not be aborted, check the worktree: " + err.Error()
+	}
+	return "aborted, nothing changed"
+}
+
+func mergeOnto(e *Env, dir, branch, onto string) error {
+	msg := fmt.Sprintf("Merge branch '%s' into %s", onto, branch)
+	if _, err := e.Git(dir)("merge", "--no-ff", "-m", msg, onto); err != nil {
+		return fmt.Errorf("could not merge '%s' into '%s' (%s); if it is a conflict, merge manually in '%s' "+
+			"(git merge %s), then re-run: flowtree work finish %s\n%w", onto, branch, abortOutcome(e, dir, "merge"), dir, onto, WorkArg(e, branch), err)
 	}
 	return nil
 }

@@ -88,8 +88,9 @@ func Publish(e *Env, k Kind, name string) error {
 		return err
 	}
 	g := e.MainGit()
-	if gitx.RemoteBranchExists(g, e.S.Remote, branch) {
-		return fmt.Errorf("branch '%s' already exists on %s", branch, e.S.Remote)
+	remote := e.S.Remote + "/" + branch
+	if gitx.RemoteBranchExists(g, e.S.Remote, branch) && !g.Ok("merge-base", "--is-ancestor", remote, branch) {
+		return fmt.Errorf("'%s' is not a fast-forward of '%s'; update it first (task pull)", branch, remote)
 	}
 	if _, err := g("push", "-u", e.S.Remote, branch+":"+branch); err != nil {
 		return fmt.Errorf("could not push branch '%s': %w", branch, err)

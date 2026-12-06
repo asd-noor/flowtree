@@ -6,6 +6,7 @@ package gitx
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os/exec"
 	"strings"
 )
@@ -61,6 +62,16 @@ func In(ctx context.Context, dir string) Git { return Bind(ctx, Exec, dir) }
 func (g Git) Ok(args ...string) bool {
 	_, err := g(args...)
 	return err == nil
+}
+
+// IsAncestor reports whether a is an ancestor of b. Exit status 1 means "no"; any other failure is an error.
+func (g Git) IsAncestor(a, b string) (bool, error) {
+	_, err := g("merge-base", "--is-ancestor", a, b)
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // Lines runs git and splits its output into non-empty lines.

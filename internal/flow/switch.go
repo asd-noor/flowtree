@@ -41,7 +41,34 @@ func (e *Env) SwitchTargets() ([]SwitchTarget, error) {
 	if err != nil {
 		return nil, err
 	}
-	return BuildSwitchTargets(e.S, e.Main, wts, branches), nil
+	return withoutCardless(BuildSwitchTargets(e.S, e.Main, wts, branches), cardBranches(e)), nil
+}
+
+// cardBranches is the set of branches that have a task; a board that cannot be read has none.
+func cardBranches(e *Env) map[string]bool {
+	b, err := loadBoard(e)
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, c := range b.Cards {
+		out[c.Branch] = true
+	}
+	return out
+}
+
+// withoutCardless turns an AtTask row whose branch has no task back into a plain Ensure row: there are
+// no work copies to go to, so selecting it only reports where its worktree would be.
+func withoutCardless(ts []SwitchTarget, cards map[string]bool) []SwitchTarget {
+	out := make([]SwitchTarget, len(ts))
+	for i, t := range ts {
+		if t.Action == AtTask && !cards[t.Branch] {
+			t.Action = Ensure
+			t.Label = strings.Replace(t.Label, copyNote, hintNote, 1)
+		}
+		out[i] = t
+	}
+	return out
 }
 
 // BuildSwitchTargets is the pure part of SwitchTargets. Rows, in order: the main worktree, a topic
@@ -142,14 +169,19 @@ func strayNote(s Settings, b string) string {
 	return "  (checked out in the main worktree; it belongs elsewhere)"
 }
 
+const (
+	copyNote = "  (no worktree; goes to a work copy)"
+	hintNote = "  (no worktree; create one with -w DIR)"
+)
+
 func noWorktreeNote(s Settings, b string) string {
 	if k, _ := s.KindOf(b); k == Work {
 		return "  (no worktree yet; one is created)"
 	}
 	if k, _ := s.KindOf(b); k == Release {
-		return "  (no worktree; create one with -w DIR)"
+		return hintNote
 	}
-	return "  (no worktree; goes to a work copy)"
+	return copyNote
 }
 
 // longLived: the branches the main worktree may rest on.

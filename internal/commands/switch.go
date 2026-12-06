@@ -88,17 +88,21 @@ func switchPreview(e *flow.Env, t flow.SwitchTarget) func() string {
 		if t.Action == flow.MoveMain {
 			return fmt.Sprintf("The main worktree will be moved onto '%s'.\n\n%s", t.Branch, logPreview(e.MainGit(), t.Branch))
 		}
-		return fmt.Sprintf("%s\n\n%s", noWorktreeText(e, t.Branch), logPreview(e.MainGit(), t.Branch))
+		return fmt.Sprintf("%s\n\n%s", noWorktreeText(e, t), logPreview(e.MainGit(), t.Branch))
 	}
 }
 
 // noWorktreeText says what selecting a branch without a worktree does: only a work copy gets one.
-func noWorktreeText(e *flow.Env, branch string) string {
+func noWorktreeText(e *flow.Env, t flow.SwitchTarget) string {
+	branch := t.Branch
 	if k, _ := e.S.KindOf(branch); k == flow.Work {
 		return fmt.Sprintf("'%s' has no worktree yet; one will be created.", branch)
 	}
 	if k, _ := e.S.KindOf(branch); k == flow.Release {
 		return fmt.Sprintf("'%s' has no worktree; create one with -w DIR (see 'flowtree release checkout').", branch)
+	}
+	if t.Action != flow.AtTask {
+		return fmt.Sprintf("'%s' has no worktree; create one with -w DIR (see 'flowtree task checkout').", branch)
 	}
 	return fmt.Sprintf("'%s' has no worktree; selecting it goes to its work copy (see 'flowtree task checkout').", branch)
 }

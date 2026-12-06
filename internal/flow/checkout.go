@@ -25,12 +25,9 @@ type CheckoutOpts struct {
 // work copies to go to, so it only reports where its worktree would be.
 func taskOfBranchDir(e *Env, branch string, c Choice) (string, error) {
 	b, err := loadBoard(e)
-	if err != nil {
-		return "", err
-	}
 	card, ok := b.ByBranch(branch)
-	if !ok {
-		return CheckoutAt(e, branch, "")
+	if err != nil || !ok {
+		return CheckoutAt(e, branch, "") // no task, or no readable board: no copies to go to
 	}
 	return taskDir(e, Task{Card: card, Branch: branch, Kind: KindOfCard(e.S, card)}, CheckoutOpts{Choice: c})
 }

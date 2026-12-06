@@ -101,6 +101,33 @@ func TestTaskCheckoutBranchWorktreeWinsOverCopies(t *testing.T) {
 	}
 }
 
+func TestTaskCheckoutRefusesSlashInCopyName(t *testing.T) {
+	_, d, _ := startedTask(t)
+	if err := run(t, d, "task", "checkout", "-W", "a/b", "1"); err == nil || !strings.Contains(err.Error(), "must not contain '/'") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSwitchRowOfBranchWithoutTaskKeepsWorktreeHint(t *testing.T) {
+	repo := flowRepo(t)
+	testutil.Git(t, repo, "branch", "regular/raw", "develop")
+	d, _, _ := testDeps(t, repo, nil)
+	p := &pickerFake{answer: "regular/raw"}
+	err := run(t, tty(d, "", p), "switch")
+	if err == nil || !strings.Contains(err.Error(), "-w DIR") {
+		t.Errorf("err = %v", err)
+	}
+	var label string
+	for _, r := range p.rows {
+		if r.Key == "regular/raw" {
+			label = r.Label
+		}
+	}
+	if !strings.Contains(label, "-w DIR") || strings.Contains(label, "work copy") {
+		t.Errorf("label %q", label)
+	}
+}
+
 func TestTaskCheckoutFlagsExclude(t *testing.T) {
 	_, d, _ := startedTask(t)
 	if err := run(t, d, "task", "checkout", "-w", "x", "-W", "y", "1"); err == nil {

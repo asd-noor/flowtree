@@ -154,14 +154,19 @@ func newTaskPullCmd(d Deps) *cobra.Command {
 }
 
 func newTaskCheckoutCmd(d Deps) *cobra.Command {
-	var wt string
+	var o flow.CheckoutOpts
 	cmd := &cobra.Command{
-		Use:   "checkout [-w DIR] <n>",
-		Short: "Print the directory of the task's branch; -w DIR creates a worktree there if it has none",
-		Args:  cobra.ExactArgs(1),
+		Use:   "checkout [-w DIR | -W <name>] <n>",
+		Short: "Go to where the task is worked on: its worktree, else its work copy",
+		Long: "Prints the directory of the task's worktree or, when the branch has none, of its work copy: the only\n" +
+			"one, or on a terminal one picked from several. -W <name> goes to that copy and creates it when it\n" +
+			"does not exist. A task without a copy asks for a name on a terminal; elsewhere it is an error.\n" +
+			"-w DIR gives the branch itself a worktree there, for reading, building and running.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withTask(cmd.Context(), d, args, func(e *flow.Env, t flow.Task) error {
-				dir, err := flow.Checkout(e, t.Kind, t.Name(e), wt)
+				o.Choice = d.choice(cmd.Context())
+				dir, err := flow.CheckoutTask(e, t, o)
 				if err == nil {
 					d.Printf("%s\n", dir)
 				}
@@ -169,7 +174,9 @@ func newTaskCheckoutCmd(d Deps) *cobra.Command {
 			})
 		},
 	}
-	bindWorktreeFlag(cmd.Flags(), &wt)
+	bindWorktreeFlag(cmd.Flags(), &o.Dir)
+	cmd.Flags().StringVarP(&o.Copy, "work", "W", "", "go to the work copy <name> of the task, creating it if needed")
+	cmd.MarkFlagsMutuallyExclusive("worktree", "work")
 	return cmd
 }
 

@@ -48,7 +48,8 @@ func current(t *testing.T, dir string) string {
 	return strings.TrimSpace(testutil.Git(t, dir, "branch", "--show-current"))
 }
 
-// startTask adds a task of the given type titled name, starts its branch and returns the task number.
+// startTask adds a task of the given type titled name, starts its branch with a worktree in the
+// conventional place (<base dir>/<branch>, see worktreeDir) and returns the task number.
 func startTask(t *testing.T, repo, typ, name string) (int, Result) {
 	t.Helper()
 	Run(t, repo, "task", "add", "--type", typ, name).MustSucceed(t)
@@ -56,7 +57,13 @@ func startTask(t *testing.T, repo, typ, name string) (int, Result) {
 	for n := range tasks(t, repo) {
 		id = max(id, n)
 	}
-	return id, Run(t, repo, "task", "start", strconv.Itoa(id), name).MustSucceed(t)
+	return id, Run(t, repo, "task", "start", "-w", worktreeDir(repo, typ+"/"+name), strconv.Itoa(id), name).MustSucceed(t)
+}
+
+// startRelease starts a release with a worktree in the conventional place (<base dir>/<branch>).
+func startRelease(t *testing.T, repo, version string) {
+	t.Helper()
+	Run(t, repo, "release", "start", "-w", worktreeDir(repo, "release/"+version), version).MustSucceed(t)
 }
 
 func startRegular(t *testing.T, repo, name string) int {
@@ -133,7 +140,7 @@ func TestStartRefusals(t *testing.T) {
 	if res := Run(t, repo, "task", "start", "2", "x").MustFail(t); !strings.Contains(res.Stderr, "already exists") {
 		t.Errorf("stderr = %q", res.Stderr)
 	}
-	Run(t, repo, "release", "start", "1.0.0").MustSucceed(t)
+	startRelease(t, repo, "1.0.0")
 	for _, args := range [][]string{{"release", "start", "1.1.0"}, {"task", "start", "3", "1.0.1"}} {
 		if res := Run(t, repo, args...).MustFail(t); !strings.Contains(res.Stderr, "finish that one first") {
 			t.Errorf("%v: stderr = %q", args, res.Stderr)
@@ -154,7 +161,7 @@ func TestFlowNeedsInit(t *testing.T) {
 
 func TestReleaseLifecycle(t *testing.T) {
 	repo := flowRepo(t)
-	Run(t, repo, "release", "start", "1.0.0").MustSucceed(t)
+	startRelease(t, repo, "1.0.0")
 	wt := worktreeDir(repo, "release/1.0.0")
 	if current(t, repo) != "develop" || !exists(wt) {
 		t.Fatalf("the release should get a worktree, main stays on develop (is on %q)", current(t, repo))
@@ -179,9 +186,47 @@ func TestReleaseLifecycle(t *testing.T) {
 	Run(t, repo, "release", "list").MustSucceed(t) // no release left; just must not fail
 }
 
+func TestReleaseInTheMainCheckout(t *testing.T) {
+	repo := flowRepo(t)
+	res := Run(t, repo, "release", "start", "1.0.0").MustSucceed(t)
+	if current(t, repo) != "release/1.0.0" || exists(worktreeDir(repo, "release/1.0.0")) || !strings.Contains(res.Stdout, "main worktree") {
+		t.Fatalf("a release without -w takes over the main checkout (on %q):\n%s", current(t, repo), res.Stdout)
+	}
+	if got := strings.TrimSpace(Run(t, repo, "release", "checkout", "1.0.0").MustSucceed(t).Stdout); got != repo {
+		t.Errorf("release checkout printed %q, want the main checkout", got)
+	}
+	commitFile(t, repo, "CHANGELOG.md")
+	Run(t, repo, "release", "finish", "-m", "Release 1.0.0").MustSucceed(t)
+
+	if current(t, repo) != "develop" || strings.Contains(branches(t, repo), "release/1.0.0") {
+		t.Errorf("finish returns the main checkout to develop and deletes the branch (on %q)\n%s", current(t, repo), branches(t, repo))
+	}
+	if !strings.Contains(testutil.Git(t, repo, "tag", "-l", "1.0.0"), "1.0.0") {
+		t.Error("tag missing")
+	}
+	for _, b := range []string{"main", "develop"} {
+		if !strings.Contains(testutil.Git(t, repo, "ls-tree", "--name-only", b), "CHANGELOG.md") {
+			t.Errorf("%s lacks the release changes", b)
+		}
+	}
+}
+
+func TestReleaseStartNeedsACleanMainCheckout(t *testing.T) {
+	repo := flowRepo(t)
+	testutil.WriteFile(t, filepath.Join(repo, "README.md"), "dirty\n")
+	mustFailWith(t, repo, "uncommitted", "release", "start", "1.0.0")
+	if strings.Contains(branches(t, repo), "release/1.0.0") || current(t, repo) != "develop" {
+		t.Error("a refused start must change nothing")
+	}
+	Run(t, repo, "release", "start", "-w", "../rel", "1.0.0").MustSucceed(t) // -w leaves the main checkout alone
+	if current(t, repo) != "develop" || !exists(filepath.Join(filepath.Dir(repo), "rel")) {
+		t.Errorf("release start -w: main on %q", current(t, repo))
+	}
+}
+
 func TestReleaseFinishFlags(t *testing.T) {
 	repo := flowRepo(t)
-	Run(t, repo, "release", "start", "2.0.0").MustSucceed(t)
+	startRelease(t, repo, "2.0.0")
 	wt := worktreeDir(repo, "release/2.0.0")
 	commitFile(t, wt, "x")
 	Run(t, wt, "release", "finish", "-n", "-b", "-k").MustSucceed(t) // no tag, no back-merge, keep branch
@@ -201,7 +246,7 @@ func TestReleaseFinishFlags(t *testing.T) {
 
 func TestReleaseTagIsTheNameAsTyped(t *testing.T) {
 	repo := flowRepo(t)
-	Run(t, repo, "release", "start", "v2.0.0").MustSucceed(t)
+	startRelease(t, repo, "v2.0.0")
 	commitFile(t, worktreeDir(repo, "release/v2.0.0"), "x")
 	Run(t, repo, "release", "finish", "-m", "m", "v2.0.0").MustSucceed(t)
 	if got := strings.TrimSpace(testutil.Git(t, repo, "tag", "-l")); got != "v2.0.0" {
@@ -306,7 +351,8 @@ func TestPublishTrackCheckout(t *testing.T) {
 	if exists(wt) {
 		t.Fatal("finish -k should still remove the worktree")
 	}
-	res := Run(t, repo, "task", "checkout", "1").MustSucceed(t) // recreates it
+	mustFailWith(t, repo, "task checkout 1 -w DIR", "task", "checkout", "1") // no worktree is made unasked
+	res := Run(t, repo, "task", "checkout", "-w", wt, "1").MustSucceed(t)    // recreates it
 	if strings.TrimSpace(res.Stdout) != wt || !exists(wt) {
 		t.Errorf("checkout printed %q, want %s", res.Stdout, wt)
 	}
@@ -318,21 +364,25 @@ func TestPublishTrackCheckout(t *testing.T) {
 	testutil.Git(t, repo, "push", "-q", "origin", "develop:regular/other")
 	Run(t, repo, "task", "add", "other").MustSucceed(t)
 	Run(t, repo, "task", "track", "2", "regular/other").MustSucceed(t)
-	if !exists(worktreeDir(repo, "regular/other")) {
-		t.Error("track should create a worktree")
+	if exists(worktreeDir(repo, "regular/other")) || !strings.Contains(branches(t, repo), "regular/other") {
+		t.Error("track should create the branch only")
+	}
+	if got := testutil.Git(t, repo, "rev-parse", "--abbrev-ref", "regular/other@{upstream}"); strings.TrimSpace(got) != "origin/regular/other" {
+		t.Errorf("upstream = %q", got)
 	}
 }
 
 func TestReleaseCheckoutRecreatesWorktree(t *testing.T) {
 	repo := flowRepo(t)
-	Run(t, repo, "release", "start", "1.0.0").MustSucceed(t)
+	startRelease(t, repo, "1.0.0")
 	wt := worktreeDir(repo, "release/1.0.0")
 	testutil.Git(t, repo, "worktree", "remove", wt)
 	res := Run(t, repo, "release", "checkout").MustFail(t) // not in a release worktree, no name
 	if res.Stderr == "" {
 		t.Error("expected an error")
 	}
-	Run(t, repo, "release", "checkout", "1.0.0").MustSucceed(t)
+	mustFailWith(t, repo, "release checkout 1.0.0 -w DIR", "release", "checkout", "1.0.0")
+	Run(t, repo, "release", "checkout", "-w", wt, "1.0.0").MustSucceed(t)
 	if !exists(wt) || current(t, repo) != "develop" {
 		t.Errorf("checkout should recreate the worktree; main on %q", current(t, repo))
 	}
@@ -340,7 +390,7 @@ func TestReleaseCheckoutRecreatesWorktree(t *testing.T) {
 
 func TestReleaseFinishResumesAfterBackMergeConflict(t *testing.T) {
 	repo := flowRepo(t)
-	Run(t, repo, "release", "start", "1.0.0").MustSucceed(t)
+	startRelease(t, repo, "1.0.0")
 	wt := worktreeDir(repo, "release/1.0.0")
 	testutil.WriteFile(t, filepath.Join(wt, "README.md"), "release notes\n")
 	testutil.Git(t, wt, "commit", "-q", "-am", "release edit")

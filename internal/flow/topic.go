@@ -80,18 +80,26 @@ func Publish(e *Env, k Kind, name string) error {
 	return nil
 }
 
-// Checkout returns the directory of a topic branch, creating its worktree when needed, and asks the
-// shell to cd there.
-func Checkout(e *Env, k Kind, name string) (string, error) {
+// Checkout returns the directory of a topic branch and asks the shell to cd there. A work copy gets
+// its worktree when it has none; any other branch gets one at wt (relative to the working
+// directory) when it has none, and without wt that is an error.
+func Checkout(e *Env, k Kind, name, wt string) (string, error) {
 	branch, err := ResolveTopic(e, k, name)
 	if err != nil {
 		return "", err
 	}
-	dir, err := EnsureWorktree(e, branch)
+	dir, err := checkoutDir(e, k, branch, wt)
 	if err == nil {
 		e.cd(dir)
 	}
 	return dir, err
+}
+
+func checkoutDir(e *Env, k Kind, branch, wt string) (string, error) {
+	if k == Work {
+		return ensureCopy(e, branch)
+	}
+	return CheckoutAt(e, branch, wt)
 }
 
 // DeleteOpts describe `<kind> delete`.

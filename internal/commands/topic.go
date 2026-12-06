@@ -197,9 +197,9 @@ func newStartSub(k flow.Kind, d Deps) *cobra.Command {
 	o := flow.StartOpts{Kind: k}
 	var dry bool
 	cmd := &cobra.Command{
-		Use:   "start [-F] [--dry-run] " + nameArg(k) + " [<base>]",
+		Use:   "start [-F] [-w DIR] [--dry-run] " + nameArg(k) + " [<base>]",
 		Short: fmt.Sprintf("Start a new %s branch", k),
-		Long:  fmt.Sprintf("Create a %s branch from <base> (default develop) and give it its own worktree.", k),
+		Long:  startLong(k),
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.Name, o.Base = args[0], optArg(args, 1)
@@ -208,7 +208,22 @@ func newStartSub(k flow.Kind, d Deps) *cobra.Command {
 	}
 	cmd.Flags().BoolVarP(&o.Fetch, "fetch", "F", false, "fetch the remote first")
 	cmd.Flags().BoolVar(&dry, "dry-run", false, "print the steps without running them")
+	bindWorktreeFlag(cmd.Flags(), &o.Dir)
 	return cmd
+}
+
+func startLong(k flow.Kind) string {
+	long := fmt.Sprintf("Create a %s branch from <base> (default develop). ", k)
+	if k == flow.Release {
+		return long + "Without -w the main checkout switches to it\n(it must be clean; finishing the release returns it to develop). " +
+			"With -w DIR the release gets a worktree there instead,\nwith the post-create hooks run."
+	}
+	return long + "No worktree is created; with -w DIR it gets one there,\nwith the post-create hooks run."
+}
+
+// bindWorktreeFlag adds -w/--worktree, the path of the worktree a branch is to get.
+func bindWorktreeFlag(f *pflag.FlagSet, dir *string) {
+	f.StringVarP(dir, "worktree", "w", "", "also create a worktree at DIR (relative to the current directory)")
 }
 
 func newWorkStartSub(d Deps) *cobra.Command {
@@ -275,21 +290,28 @@ func workBranch(e *flow.Env, ref string) (string, error) {
 }
 
 func newTrackSub(k flow.Kind, d Deps) *cobra.Command {
-	return &cobra.Command{
-		Use:               "track " + nameArg(k),
-		Short:             fmt.Sprintf("Check out a %s branch that exists on the remote", k),
+	var dir string
+	cmd := &cobra.Command{
+		Use:               "track [-w DIR] " + nameArg(k),
+		Short:             fmt.Sprintf("Create a local %s branch that tracks one on the remote", k),
+		Long:              "Only the branch is created; with -w DIR it also gets a worktree there.",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeRemoteTopics(k, d),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runPlan(cmd.Context(), d, false, func(e *flow.Env) ([]flow.Step, error) { return flow.PlanTrack(e, k, args[0]) })
+			return runPlan(cmd.Context(), d, false, func(e *flow.Env) ([]flow.Step, error) {
+				return flow.PlanTrack(e, flow.TrackOpts{Kind: k, Name: args[0], Dir: dir})
+			})
 		},
 	}
+	bindWorktreeFlag(cmd.Flags(), &dir)
+	return cmd
 }
 
 func newCheckoutSub(k flow.Kind, d Deps) *cobra.Command {
-	return &cobra.Command{
-		Use:               "checkout " + optional(k, nameArg(k)),
-		Short:             fmt.Sprintf("Print the directory of a %s branch, creating its worktree if needed", k),
+	var wt string
+	cmd := &cobra.Command{
+		Use:               "checkout " + checkoutUse(k),
+		Short:             checkoutShort(k),
 		Args:              topicArgs(k),
 		ValidArgsFunction: completeTopics(k, d),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -298,7 +320,7 @@ func newCheckoutSub(k flow.Kind, d Deps) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				dir, err := flow.Checkout(e, k, name)
+				dir, err := flow.Checkout(e, k, name, wt)
 				if err == nil {
 					d.Printf("%s\n", dir)
 				}
@@ -306,6 +328,24 @@ func newCheckoutSub(k flow.Kind, d Deps) *cobra.Command {
 			})
 		},
 	}
+	if k != flow.Work {
+		bindWorktreeFlag(cmd.Flags(), &wt)
+	}
+	return cmd
+}
+
+func checkoutUse(k flow.Kind) string {
+	if k == flow.Work {
+		return optional(k, nameArg(k))
+	}
+	return "[-w DIR] " + optional(k, nameArg(k))
+}
+
+func checkoutShort(k flow.Kind) string {
+	if k == flow.Work {
+		return "Print the directory of a work branch, creating its worktree if needed"
+	}
+	return fmt.Sprintf("Print the directory of a %s branch; -w DIR creates a worktree there if it has none", k)
 }
 
 func newPublishSub(k flow.Kind, d Deps) *cobra.Command {

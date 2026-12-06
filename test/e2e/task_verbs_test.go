@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,14 +45,20 @@ func TestTaskVerbsResolveTheTask(t *testing.T) {
 	mustFailWith(t, repo, "not a task number", "task", "diff", "regular/login")
 }
 
-func TestTaskCheckoutByIDMakesTheWorktree(t *testing.T) {
+func TestTaskCheckoutNeedsADirToMakeAWorktree(t *testing.T) {
 	repo := flowRepo(t)
 	startRegular(t, repo, "login")
 	wt := worktreeDir(repo, "regular/login")
+	if out := Run(t, repo, "task", "checkout", "1").MustSucceed(t).Stdout; strings.TrimSpace(out) != wt {
+		t.Errorf("an existing worktree is printed, got %q", out)
+	}
+	mustFailWith(t, repo, "already has a worktree", "task", "checkout", "-w", "../other", "1")
 	testutil.Git(t, repo, "worktree", "remove", "--force", wt)
-	out := Run(t, repo, "task", "checkout", "1").MustSucceed(t).Stdout
-	if !exists(wt) || !strings.Contains(out, wt) {
-		t.Errorf("checkout printed %q, worktree exists: %v", out, exists(wt))
+	mustFailWith(t, repo, "task checkout 1 -w DIR", "task", "checkout", "1")
+	out := Run(t, repo, "task", "checkout", "-w", "../other", "1").MustSucceed(t).Stdout
+	other := filepath.Join(filepath.Dir(repo), "other")
+	if !exists(other) || strings.TrimSpace(out) != other {
+		t.Errorf("checkout printed %q, worktree exists: %v", out, exists(other))
 	}
 	mustFailWith(t, repo, "accepts 1 arg", "task", "checkout")
 }
@@ -153,6 +160,16 @@ func TestTaskPublishAndPull(t *testing.T) {
 	Run(t, repo, "task", "pull", "1").MustSucceed(t)
 }
 
+func TestTaskTrackWithWorktreeFlag(t *testing.T) {
+	repo, _ := flowRepoWithRemote(t)
+	testutil.Git(t, repo, "push", "-q", "origin", "develop:regular/login")
+	Run(t, repo, "task", "add", "Login").MustSucceed(t)
+	Run(t, repo, "task", "track", "-w", "../login-wt", "1", "regular/login").MustSucceed(t)
+	if dir := filepath.Join(filepath.Dir(repo), "login-wt"); !exists(dir) || current(t, dir) != "regular/login" {
+		t.Error("track -w should check the branch out at DIR")
+	}
+}
+
 func TestTaskTrackLinksAnExistingCard(t *testing.T) {
 	repo, _ := flowRepoWithRemote(t)
 	startRegular(t, repo, "login")
@@ -170,10 +187,11 @@ func TestTaskTrackLinksAnExistingCard(t *testing.T) {
 		t.Fatal("a refused track created the branch")
 	}
 
-	Run(t, repo, "task", "track", "2", "regular/login").MustSucceed(t)
-	if !exists(wt) {
-		t.Error("track should check the branch out")
+	out := Run(t, repo, "task", "track", "2", "regular/login").MustSucceed(t).Stdout
+	if exists(wt) || !strings.Contains(branches(t, repo), "regular/login") || !strings.Contains(out, "task checkout 2 -W") {
+		t.Errorf("track creates the branch only:\n%s", out)
 	}
+
 	if out := Run(t, repo, "task", "show", "2").MustSucceed(t).Stdout; !strings.Contains(out, "regular/login") {
 		t.Errorf("task 2 not linked:\n%s", out)
 	}

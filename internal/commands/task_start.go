@@ -19,12 +19,14 @@ func startArg(t board.Type) string {
 
 func newTaskStartCmd(d Deps) *cobra.Command {
 	var fetch, dry bool
+	var dir string
 	cmd := &cobra.Command{
-		Use:   "start [-F] [--dry-run] <n> <name|version> [<base>]",
+		Use:   "start [-F] [-w DIR] [--dry-run] <n> <name|version> [<base>]",
 		Short: "Start the branch of an existing task, by its type",
 		Long: "A regular task gets regular/<name> from develop; a hotfix task gets hotfix/<version> from master\n" +
-			"(the version is required). <base> overrides the start point. The branch gets its own worktree and\n" +
-			"the task is linked to it (and leaves the backlog). Refused when the task already has a branch.",
+			"(the version is required). <base> overrides the start point. Only the branch is created, and the task\n" +
+			"is linked to it (and leaves the backlog); -w DIR also gives it a worktree there, for reading, building\n" +
+			"and running. Edits happen in a work copy. Refused when the task already has a branch.",
 		Args: cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseID(args[0])
@@ -37,13 +39,14 @@ func newTaskStartCmd(d Deps) *cobra.Command {
 					return nil, err
 				}
 				warnUnfinishedNeeds(e, id)
-				return flow.PlanStart(e, flow.StartOpts{Kind: kind, Name: args[1], Base: optArg(args, 2), Task: id, Fetch: fetch})
+				return flow.PlanStart(e, flow.StartOpts{Kind: kind, Name: args[1], Base: optArg(args, 2), Task: id, Fetch: fetch, Dir: dir})
 			})
 		},
 		ValidArgsFunction: completeStartTasks(d),
 	}
 	cmd.Flags().BoolVarP(&fetch, "fetch", "F", false, "fetch the remote first")
 	cmd.Flags().BoolVar(&dry, "dry-run", false, "print the steps without running them")
+	bindWorktreeFlag(cmd.Flags(), &dir)
 	return cmd
 }
 

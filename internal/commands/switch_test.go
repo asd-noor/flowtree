@@ -67,9 +67,16 @@ func branchList(t *testing.T, repo string) string {
 	return testutil.Git(t, repo, "branch", "--format=%(refname:short)")
 }
 
+// addWorktree gives an existing branch a worktree in the conventional place; flowtree makes none for it.
+func addWorktree(t *testing.T, repo, branch string) {
+	t.Helper()
+	testutil.Git(t, repo, "worktree", "add", "-q", wtPath(repo, branch), branch)
+}
+
 func TestSwitchUniqueQueryNeedsNoPicker(t *testing.T) {
 	repo := flowRepo(t)
 	testutil.Git(t, repo, "branch", "regular/login", "develop")
+	addWorktree(t, repo, "regular/login")
 	cdfile := filepath.Join(t.TempDir(), "cd")
 	d, out, _ := testDeps(t, repo, map[string]string{CdFileEnv: cdfile})
 	p := &pickerFake{answer: "never"}
@@ -87,9 +94,6 @@ func TestSwitchUniqueQueryNeedsNoPicker(t *testing.T) {
 	}
 	if p.calls != 0 {
 		t.Error("an unambiguous query must not open the picker")
-	}
-	if _, err := os.Stat(want); err != nil {
-		t.Error("the missing worktree should have been created")
 	}
 }
 
@@ -122,6 +126,7 @@ func TestSwitchAmbiguousQueryUsesPicker(t *testing.T) {
 	repo := flowRepo(t)
 	testutil.Git(t, repo, "branch", "regular/login", "develop")
 	testutil.Git(t, repo, "branch", "regular/logout", "develop")
+	addWorktree(t, repo, "regular/logout")
 	p := &pickerFake{answer: "regular/logout"}
 	d, out, _ := testDeps(t, repo, nil)
 	d = tty(d, "", p)
@@ -131,13 +136,13 @@ func TestSwitchAmbiguousQueryUsesPicker(t *testing.T) {
 	if p.calls != 1 || p.query != "log" {
 		t.Errorf("picker calls %d, query %q", p.calls, p.query)
 	}
-	if got, want := strings.Join(p.keys(), " "), "@ main regular/login regular/logout"; got != want {
+	if got, want := strings.Join(p.keys(), " "), "@ regular/logout main regular/login"; got != want {
 		t.Errorf("rows %q, want %q", got, want)
 	}
 	if got := strings.TrimSpace(out.String()); got != wtPath(repo, "regular/logout") {
 		t.Errorf("printed %q", got)
 	}
-	if p.rows[1].Preview == nil || !strings.Contains(p.rows[1].Preview(), "moved onto 'main'") {
+	if p.rows[2].Preview == nil || !strings.Contains(p.rows[2].Preview(), "moved onto 'main'") {
 		t.Error("rows need previews")
 	}
 }
@@ -240,7 +245,7 @@ func TestRemovePicksAndConfirms(t *testing.T) {
 func TestCheckoutAndFinishPickOpenRelease(t *testing.T) {
 	repo := flowRepo(t)
 	d, out, _ := testDeps(t, repo, nil)
-	if err := run(t, d, "release", "start", "1.0.0"); err != nil {
+	if err := run(t, d, "release", "start", "-w", wtPath(repo, "release/1.0.0"), "1.0.0"); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
@@ -270,7 +275,7 @@ func TestCheckoutAndFinishPickOpenRelease(t *testing.T) {
 func TestFinishInsideWorktreeDoesNotPick(t *testing.T) {
 	repo := flowRepo(t)
 	d, _, _ := testDeps(t, repo, nil)
-	if err := run(t, d, "release", "start", "1.0.0"); err != nil {
+	if err := run(t, d, "release", "start", "-w", wtPath(repo, "release/1.0.0"), "1.0.0"); err != nil {
 		t.Fatal(err)
 	}
 	wt := wtPath(repo, "release/1.0.0")

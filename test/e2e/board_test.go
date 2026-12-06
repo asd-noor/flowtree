@@ -39,7 +39,7 @@ func TestBoardFollowsTheFlow(t *testing.T) {
 	if dry := Run(t, repo, "task", "start", "--dry-run", "1", "login").MustSucceed(t).Stdout; !strings.Contains(dry, "board: link task #1") {
 		t.Errorf("dry run should show the board step:\n%s", dry)
 	}
-	Run(t, repo, "task", "start", "1", "login").MustSucceed(t)
+	Run(t, repo, "task", "start", "-w", worktreeDir(repo, "regular/login"), "1", "login").MustSucceed(t)
 	if v := tasks(t, repo)[1]; v.Status != "doing" || v.Branch != "regular/login" {
 		t.Fatalf("after start: %+v", v)
 	}

@@ -17,6 +17,7 @@ type StartOpts struct {
 	Task   int    // regular and hotfix only: the board task the branch is for
 	Desc   string // work only: the subtask's description on the board
 	Fetch  bool
+	Dir    string // regular, hotfix, release: a worktree for the branch at this path (relative to the working directory); empty: none
 }
 
 // ErrNoParent is returned by ResolveParent when no parent was given and none follows from the working
@@ -60,10 +61,13 @@ func PlanStart(e *Env, o StartOpts) ([]Step, error) {
 	if err := checkStartTask(e, o); err != nil {
 		return nil, err
 	}
+	if err := checkStartPlace(e, o); err != nil {
+		return nil, err
+	}
 	return Plan(
 		If(o.Fetch, One("fetch "+e.S.Remote, Fetch)),
 		One("check "+e.S.Remote+" state", func(e *Env) error { return checkStartRemote(e, o, branch, base) }),
-		createSteps(o.Kind, o.Task, name, branch, base),
+		createSteps(o.Kind, o.Task, name, branch, base, o.Dir),
 		If(o.Kind != Release, linkStep(o.Task, branch)),
 	), nil
 }
@@ -79,6 +83,14 @@ func checkStartTask(e *Env, o StartOpts) error {
 	return checkTask(e, o.Task, o.Kind)
 }
 
+// checkStartPlace: a release without -w takes over the main checkout, which must be clean.
+func checkStartPlace(e *Env, o StartOpts) error {
+	if o.Kind != Release || o.Dir != "" {
+		return nil
+	}
+	return RequireClean(e, e.Main)
+}
+
 // planStartWork starts a local subtask off the tip of its parent; it never touches the remote.
 func planStartWork(e *Env, o StartOpts) ([]Step, error) {
 	if strings.Contains(o.Name, "/") {
@@ -92,15 +104,15 @@ func planStartWork(e *Env, o StartOpts) ([]Step, error) {
 	if err := checkStartable(e, Work, o.Name, branch, parent); err != nil {
 		return nil, err
 	}
-	return Plan(createSteps(Work, 0, o.Name, branch, parent), subtaskStep(o.Name, branch, parent, o.Desc)), nil
+	return Plan(createSteps(Work, 0, o.Name, branch, parent, ""), subtaskStep(o.Name, branch, parent, o.Desc)), nil
 }
 
-// createSteps create the branch and its worktree, then print a summary.
-func createSteps(k Kind, task int, name, branch, base string) []Step {
+// createSteps create the branch, and the worktree it asks for (see createTopic), then print a summary.
+func createSteps(k Kind, task int, name, branch, base, dir string) []Step {
 	var path string
 	return Plan(
-		One(createDesc(branch, base), func(e *Env) (err error) {
-			path, err = createTopic(e, branch, base)
+		One(createDesc(k, branch, base, dir), func(e *Env) (err error) {
+			path, err = createTopic(e, k, branch, base, dir)
 			return err
 		}),
 		One("print summary", func(e *Env) error { printStartSummary(e, k, task, name, branch, base, path); return nil }),
@@ -160,16 +172,37 @@ func checkStartRemote(e *Env, o StartOpts, branch, base string) error {
 	return nil
 }
 
-func createDesc(branch, base string) string {
-	return fmt.Sprintf("create branch %s from %s in a new worktree", branch, base)
+func createDesc(k Kind, branch, base, dir string) string {
+	switch {
+	case k == Work:
+		return fmt.Sprintf("create branch %s from %s in a new worktree", branch, base)
+	case dir != "":
+		return fmt.Sprintf("create branch %s from %s in a new worktree at %s", branch, base, dir)
+	case k == Release:
+		return fmt.Sprintf("create branch %s from %s and check it out in the main worktree", branch, base)
+	}
+	return fmt.Sprintf("create branch %s from %s (no worktree)", branch, base)
 }
 
-func createTopic(e *Env, branch, base string) (string, error) {
-	path, err := CreateWorktree(e, branch, gitx.AddOpts{NewBranch: branch, Commitish: base})
-	if err == nil {
-		e.cd(path)
+// createTopic creates the branch and returns where it can be worked in: a work copy always gets a
+// worktree under the base directory; any other branch only one at dir, else a release takes over the
+// main checkout and the rest get none (the path is then empty).
+func createTopic(e *Env, k Kind, branch, base, dir string) (string, error) {
+	switch {
+	case k == Work || dir != "":
+		path, err := CreateWorktree(e, branch, gitx.AddOpts{Path: dir, NewBranch: branch, Commitish: base})
+		if err == nil {
+			e.cd(path)
+		}
+		return path, err
+	case k == Release:
+		if err := SwitchMain(e, "-b", branch, base); err != nil {
+			return "", err
+		}
+		e.cd(e.Main)
+		return e.Main, nil
 	}
-	return path, err
+	return "", gitx.CreateBranch(e.MainGit(), branch, base, false)
 }
 
 func trackHint(e *Env, o StartOpts, branch string) string {
@@ -187,16 +220,53 @@ func finishCmd(e *Env, k Kind, task int, name, branch string) string {
 }
 
 func printStartSummary(e *Env, k Kind, task int, name, branch, base, path string) {
-	e.Say("\nSummary of actions:\n- A new branch '%s' was created, based on '%s'\n- %s\n", branch, base, whereIs(path))
-	e.Say("Now, start committing on your %s branch. When done, use:\n\n     %s\n", k, finishCmd(e, k, task, name, branch))
+	e.Say("\nSummary of actions:\n- A new branch '%s' was created, based on '%s'\n%s", branch, base, placement(e, k, task, branch, path))
+	e.Say("%s", nextStep(e, k, task, name, branch))
 }
 
-// PlanTrack returns the steps that check out a branch that exists on the remote.
-func PlanTrack(e *Env, k Kind, name string) ([]Step, error) {
-	if name == "" {
+// nextStep says what to do after a start: edit in a work copy, or commit on the work branch or release.
+func nextStep(e *Env, k Kind, task int, name, branch string) string {
+	finish := fmt.Sprintf("When done, use:\n\n     %s\n", finishCmd(e, k, task, name, branch))
+	if k == Regular || k == Hotfix {
+		return finish
+	}
+	return "Now, start committing on your " + k.String() + " branch. " + finish
+}
+
+// placement describes where a new or tracked branch can be worked in; path is empty when it has no worktree.
+func placement(e *Env, k Kind, task int, branch, path string) string {
+	switch {
+	case k == Release && path == e.Main:
+		return fmt.Sprintf("- The main worktree '%s' is now on it", path)
+	case path == "" && k == Release:
+		return fmt.Sprintf("- No worktree was created; give it one with 'flowtree release checkout %s -w DIR'", e.S.Name(k, branch))
+	case path == "":
+		return fmt.Sprintf("- No worktree was created; edit in a work copy: %s\n  (to read, build or run it: flowtree task checkout %d -w DIR)", editHint(task), task)
+	case k == Regular || k == Hotfix:
+		return fmt.Sprintf("- %s\n  It is for reading, building, running, 'task pull' and 'task rebase', not for commits; edit in a work copy: %s",
+			whereIs(path), editHint(task))
+	}
+	return "- " + whereIs(path)
+}
+
+func editHint(task int) string {
+	return fmt.Sprintf("flowtree task checkout %d -W <name>", task)
+}
+
+// TrackOpts describe `task track` and `release track`.
+type TrackOpts struct {
+	Kind Kind
+	Name string
+	Task int    // regular and hotfix only: the task the branch is linked to
+	Dir  string // a worktree at this path (relative to the working directory); empty: none
+}
+
+// PlanTrack returns the steps that create a local branch tracking one that exists on the remote.
+func PlanTrack(e *Env, o TrackOpts) ([]Step, error) {
+	if o.Name == "" {
 		return nil, fmt.Errorf("missing argument <name>")
 	}
-	branch := e.S.Branch(k, name)
+	branch := e.S.Branch(o.Kind, o.Name)
 	if gitx.BranchExists(e.MainGit(), branch) {
 		return nil, fmt.Errorf("local branch '%s' already exists", branch)
 	}
@@ -210,23 +280,34 @@ func PlanTrack(e *Env, k Kind, name string) ([]Step, error) {
 			return nil
 		}),
 		One("check out "+branch, func(e *Env) (err error) {
-			path, err = trackBranch(e, branch)
+			path, err = trackBranch(e, branch, o.Dir)
 			return err
 		}),
 		One("print summary", func(e *Env) error {
-			e.Say("\nSummary of actions:\n- A new remote tracking branch '%s' was created", branch)
-			e.Say("- %s", whereIs(path))
+			e.Say("\nSummary of actions:\n- A new remote tracking branch '%s' was created\n%s", branch, placement(e, o.Kind, o.Task, branch, path))
 			return nil
 		}),
 	), nil
 }
 
-func trackBranch(e *Env, branch string) (string, error) {
-	path, err := worktreeForExisting(e, branch)
+// trackBranch creates the local branch for a remote one; with dir it also gets a worktree there.
+func trackBranch(e *Env, branch, dir string) (string, error) {
+	if dir == "" {
+		return "", trackOnly(e, branch)
+	}
+	path, err := worktreeForExisting(e, branch, dir)
 	if err == nil {
 		e.cd(path)
 	}
 	return path, err
+}
+
+func trackOnly(e *Env, branch string) error {
+	ref, err := gitx.ResolveBranch(e.MainGit(), branch)
+	if err != nil {
+		return err
+	}
+	return gitx.CreateBranch(e.MainGit(), branch, ref.Name, ref.Remote)
 }
 
 func finishArg(e *Env, k Kind, name, branch string) string {

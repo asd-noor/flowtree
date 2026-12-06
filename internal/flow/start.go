@@ -241,7 +241,7 @@ func placement(e *Env, k Kind, task int, branch, path string) string {
 	case path == "" && k == Release:
 		return fmt.Sprintf("- No worktree was created; give it one with 'flowtree release checkout %s -w DIR'", e.S.Name(k, branch))
 	case path == "":
-		return fmt.Sprintf("- No worktree was created; edit in a work copy: %s\n  (to read, build or run it: flowtree task checkout %d -w DIR)", editHint(task), task)
+		return fmt.Sprintf("- No worktree was created; edit in a work copy: %s\n  (to read, build or run it: %s)", editHint(task), checkoutHint(e, branch))
 	case k == Regular || k == Hotfix:
 		return fmt.Sprintf("- %s\n  It is for reading, building, running, 'task pull' and 'task rebase', not for commits; edit in a work copy: %s",
 			whereIs(path), editHint(task))
@@ -249,8 +249,16 @@ func placement(e *Env, k Kind, task int, branch, path string) string {
 	return "- " + whereIs(path)
 }
 
+// taskRef is the task number, or a placeholder when the branch is not linked to a task (track).
+func taskRef(task int) string {
+	if task == 0 {
+		return "<n>"
+	}
+	return fmt.Sprint(task)
+}
+
 func editHint(task int) string {
-	return fmt.Sprintf("flowtree task checkout %d -W <name>", task)
+	return fmt.Sprintf("flowtree task checkout %s -W <name>", taskRef(task))
 }
 
 // TrackOpts describe `task track` and `release track`.

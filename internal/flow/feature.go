@@ -37,9 +37,12 @@ func PlanRebase(e *Env, o RebaseOpts) ([]Step, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := requireWorktree(e, branch); err != nil {
+		return nil, err
+	}
 	var dir, before string
 	return Plan(
-		One("find or create the worktree of "+branch, func(e *Env) (err error) {
+		One("find the worktree of "+branch, func(e *Env) (err error) {
 			dir, err = EnsureWorktree(e, branch)
 			return err
 		}),
@@ -70,6 +73,9 @@ func runRebase(e *Env, o RebaseOpts, dir string) error {
 func PlanPull(e *Env, name string) ([]Step, error) {
 	branch, err := ResolveTopic(e, Regular, name)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireWorktree(e, branch); err != nil {
 		return nil, err
 	}
 	remote := e.S.Remote

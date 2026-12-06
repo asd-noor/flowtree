@@ -86,8 +86,9 @@ func resolveDir(e *Env, dir string) string {
 func CreateWorktree(e *Env, branch string, o gitx.AddOpts) (string, error) {
 	if o.Path == "" {
 		o.Path = e.Config.WorktreePath(e.Main, branch)
+	} else {
+		o.Path = resolveDir(e, o.Path)
 	}
-	o.Path = resolveDir(e, o.Path)
 	if _, err := os.Stat(o.Path); err == nil {
 		return "", fmt.Errorf("cannot create a worktree for '%s': '%s' already exists", branch, o.Path)
 	}
@@ -177,10 +178,35 @@ func CheckoutAt(e *Env, branch, dir string) (string, error) {
 
 // sameWorktree is the existing worktree path, unless the user asked for a different directory.
 func sameWorktree(path, dir string, e *Env, branch string) (string, error) {
-	if dir == "" || resolveDir(e, dir) == filepath.Clean(path) {
+	if dir == "" || realPath(resolveDir(e, dir)) == realPath(path) {
 		return path, nil
 	}
+	if path == e.Main {
+		return "", fmt.Errorf("'%s' is checked out in the main checkout '%s'; finish it or switch the main checkout first to get a separate worktree", branch, path)
+	}
 	return "", fmt.Errorf("'%s' already has a worktree at '%s'", branch, path)
+}
+
+// realPath resolves symlinks in the longest existing prefix of p, so a not yet created path still compares.
+func realPath(p string) string {
+	p = filepath.Clean(p)
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	parent := filepath.Dir(p)
+	if parent == p {
+		return p
+	}
+	return filepath.Join(realPath(parent), filepath.Base(p))
+}
+
+// requireWorktree fails when a regular, hotfix or release branch has no usable worktree; it creates nothing.
+func requireWorktree(e *Env, branch string) error {
+	if k, ok := e.S.KindOf(branch); ok && k == Work {
+		return nil
+	}
+	_, err := CheckoutAt(e, branch, "")
+	return err
 }
 
 func noWorktreeError(e *Env, branch string, inMain bool) error {

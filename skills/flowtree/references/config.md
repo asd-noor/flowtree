@@ -14,7 +14,7 @@ flowtree config hooks                 # path and contents of the hooks file
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `baseDir` | `$FLOWTREE_WORKDIR/<repo name>` if that variable is defined, else `../worktrees` | Where worktrees go: `<baseDir>/<branch>`. Relative to the main worktree; `~` is expanded. |
+| `baseDir` | `$FLOWTREE_WORKDIR/<repo name>` if that variable is defined, else `../worktrees` | Where work copies' worktrees go: `<baseDir>/<branch>` (`<baseDir>/work/regular/login/api`). Other branches get one only with `-w DIR`. Relative to the main worktree; `~` is expanded. |
 | `remote` | `origin` | Remote for fetch, push, track, delete and sync checks. |
 | `master`, `develop` | none (set by `init --flow`) | Production and integration branches. Flow is set up when both are set. |
 | `regularPrefix`, `releasePrefix`, `hotfixPrefix`, `workPrefix` | `regular/`, `release/`, `hotfix/`, `work/` | Branch prefixes; they must differ. |
@@ -24,9 +24,9 @@ settings win over global ones, global over system, then the default.
 
 ## Worktree directory
 
-A branch `regular/login` lives at `<baseDir>/regular/login`. `FLOWTREE_WORKDIR=~/worktrees` is the default when `baseDir`
+A work copy `work/regular/login/api` lives at `<baseDir>/work/regular/login/api`. `FLOWTREE_WORKDIR=~/worktrees` is the default when `baseDir`
 is not set (`~/worktrees/<repo directory name>`); an explicit `baseDir` wins. Changing `baseDir` does not move
-existing worktrees: run `flowtree relocate -n`, then `flowtree relocate`.
+existing worktrees: run `flowtree relocate -n`, then `flowtree relocate` (it moves work copies, not `-w` worktrees).
 
 ## Hooks
 
@@ -44,7 +44,7 @@ invalid hooks are errors; a missing file means no hooks.
 }
 ```
 
-Run in order after every worktree flowtree creates (`add`, `<kind> start`, `checkout`, `track`, `switch`, `pull`).
+Run in order after every worktree flowtree creates (`add`, `work start`, `-w DIR` on `task start`, `release start`, `track` and `checkout`, `task checkout -W`, `switch`).
 A failing hook prints a warning; the worktree stays.
 
 | Type | Fields | Effect |

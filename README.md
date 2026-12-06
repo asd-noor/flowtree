@@ -4,24 +4,39 @@ Git worktrees plus an opinionated git-flow. One binary:
 
 - **A worktree manager** in the spirit of [wtp](https://github.com/satococoa/wtp): `add`, `list`, `remove`,
   `print-dir`, `exec`, post-create hooks, shell integration.
-- **git-flow where topic branches live in their own worktrees**: `flowtree task|release|work …`.
-  Branching and merge behaviour follow `git flow` (AVH edition); the difference is that you `cd` between
-  worktrees instead of switching branches.
+- **git-flow where branches carry history and work copies are for editing**: `flowtree task|release|work …`.
+  Branching and merge behaviour follow `git flow` (AVH edition); the difference is that you edit in separate
+  worktrees (work copies) instead of switching branches.
 
-| flowtree | git-flow | branches from | merges into | lives in |
-|----------|----------|---------------|-------------|----------|
-| `regular` | feature/bugfix/support | develop | develop (merge commit) | its own worktree |
-| `release` | release | develop | master (tagged), the tag back into develop | its own worktree |
-| `hotfix`  | hotfix  | master  | master (tagged), the tag back into develop | its own worktree |
-| `work`    | (none) | its parent regular or hotfix | the parent (rebased, fast-forward) | its own worktree, local only |
+| flowtree | git-flow | branches from | merges into | you work in |
+|----------|----------|---------------|-------------|-------------|
+| `regular` | feature/bugfix/support | develop | develop (merge commit) | a work copy |
+| `release` | release | develop | master (tagged), the tag back into develop | the main checkout, or a `-w DIR` worktree |
+| `hotfix`  | hotfix  | master  | master (tagged), the tag back into develop | a work copy |
+| `work`    | (none) | its parent regular or hotfix | the parent (rebased or merged, fast-forward) | its own worktree, local only |
 
 Regular and hotfix branches belong to board tasks (a task has a type, regular or hotfix, and `task start` starts the
-branch of its type); `release` branches have no task. `work` branches are subtasks, for parallel work on one task. A work branch
-is named `work/<parent>/<name>` (`work/regular/login/api`); `work start -P 12 api` creates it under task #12, or
-`work start api` from inside the parent's worktree. Work commands name a subtask as `<n>/<sub>` (`work finish 12/api`). A task cannot finish while subtasks are open.
+branch of its type); `release` branches have no task.
 
-The main checkout rests on `develop` and only ever holds `master` or `develop`. Every topic branch gets its own
-worktree.
+**Branches carry history, copies are for editing.**
+
+- `task start` makes the branch and nothing else: no worktree. `-w DIR` gives it one, for reading, building and
+  running. `task checkout <n> -w DIR` does the same later.
+- You edit in a **work copy**: `task checkout 12 -W api` (or `work start -P 12 api`) makes the branch
+  `work/<parent>/<name>` (`work/regular/login/api`) from the task's tip, in its own worktree at
+  `<baseDir>/work/regular/login/api`. Work commands name a copy as `<n>/<sub>` (`work finish 12/api`). Several
+  copies of one task can be open at once; they are local and never pushed. A task cannot finish while copies are open.
+- `work finish` brings the copy up to its branch (a rebase, or a merge when the copy holds merge commits),
+  fast-forwards the branch to it and removes the copy.
+- A `regular/*` or `hotfix/*` branch takes no direct commits, not even in a `-w` worktree: changes reach it only
+  through `work finish`.
+- `develop` and `release/*` take trivial commits only (a CHANGELOG entry, a version bump), in the main checkout or
+  in the release's `-w` worktree.
+- A conflict with develop (master for a hotfix): run `git merge develop` (or `master`) inside a copy, then
+  `work finish`.
+
+The main checkout rests on `develop` and only ever holds `master`, `develop` or the open release. A release started
+without `-w` takes the main checkout over (it must be clean) until it finishes, which puts it back on `develop`.
 
 Documentation in [docs/](docs/): the [branch model](docs/git-flow.md), the
 [command reference](docs/commands.md), [configuration](docs/configuration.md),
@@ -48,8 +63,8 @@ eval "$(flowtree shell-init)"  # cd-ing commands + completion (bash, zsh, fish)
 
 (The module is named plain `flowtree`, so `go install ...@latest` from a remote does not work.)
 
-Requires `git` 2.17 or newer (see [Requirements](#requirements)). The shell function makes `start`, `checkout`, `switch` and `add` take you into the
-worktree, and moves you out of one that `finish` or `remove` deleted.
+Requires `git` 2.17 or newer (see [Requirements](#requirements)). The shell function makes `start`, `checkout`, `switch` and `add` take you to the directory they name, and moves you
+out of a worktree that `finish` or `remove` deleted.
 
 ## Requirements
 
@@ -69,14 +84,17 @@ Settings are read without `git config --show-scope` (2.26), so they work on the 
 flowtree init --flow               # store settings in git config, create master + develop; prompts (-d for defaults)
 
 flowtree task add "Login"          # -> #1 (a hotfix task: `task add --type hotfix "Crash"`)
-flowtree task start 1 login        # regular/login off develop, in ../worktrees/regular/login
-# ...commit...
-flowtree task finish 1             # merge commit into develop, remove worktree + branch
+flowtree task start 1 login        # regular/login off develop: the branch only, no worktree
+flowtree task checkout 1 -W api    # a work copy: work/regular/login/api in ../worktrees/work/regular/login/api
+# ...commit in the copy...
+flowtree work finish 1/api         # bring the copy up to the branch, fast-forward it, remove the copy
+flowtree task finish 1             # merge commit into develop, delete the branch
 
-flowtree release start 1.2.0       # release/1.2.0 off develop, in ../worktrees/release/1.2.0
-flowtree release finish -m "1.2.0" # merge to master, tag, merge the tag into develop, remove worktree + branch
+flowtree release start 1.2.0       # release/1.2.0 off develop, checked out in the main checkout
+# ...version bump, CHANGELOG: trivial commits there...
+flowtree release finish -m "1.2.0" # merge to master, tag, merge the tag into develop, main checkout back on develop
 
-flowtree task start 2 1.2.1        # hotfix task #2: hotfix/1.2.1 off master
+flowtree task start 2 1.2.1        # hotfix task #2: hotfix/1.2.1 off master (edit in a work copy, as above)
 flowtree task finish -p 2          # as release finish, then push develop, master and the tag
 
 flowtree switch                    # pick where to go (built-in picker); `flowtree switch login` goes straight there
@@ -99,11 +117,12 @@ flowtree board                     # terminal kanban for people (needs a termina
 flowtree shell-init [bash|zsh|fish] | completion <shell>
 flowtree install-skill <dir>       # install the embedded agent skill into a skills directory
 
-flowtree task    start [-F] <n> <name|version> [<base>]
+flowtree task    start [-F] [-w DIR] <n> <name|version> [<base>]
                  review [--undo] | diff | publish | rebase [-i] [-p] | pull   # [<n>]: default is the task of the worktree you are in
-                 checkout <n> | finish [flags] <n> | delete [-f] [-r] <n> | track <n> <remote branch>
+                 checkout [-w DIR | -W <sub>] <n> | finish [flags] <n> | delete [-f] [-r] <n> | track [-w DIR] <n> <remote branch>
 flowtree work    list [-v] | start [-P <n>] <sub> | finish [flags] <n>/<sub> | checkout <n>/<sub> | delete [-f] <n>/<sub>
-flowtree release list [-v] | start [-F] <version> [<base>] | finish [flags] [<version>] | checkout|publish|track|delete
+flowtree release list [-v] | start [-F] [-w DIR] <version> [<base>] | finish [flags] [<version>]
+                 checkout [-w DIR] | track [-w DIR] | publish | delete
 ```
 
 Run `flowtree <command> --help` for every flag. `release finish` with no version uses the release of the worktree you are in
@@ -120,8 +139,8 @@ Run `flowtree <command> --help` for every flag. `release finish` with no version
   aborted and nothing changes.
 - `finish` is resumable: if the back-merge into develop conflicts after master was merged and tagged, resolve it
   by hand and run `finish` again; it continues from there.
-- Finishing deletes the local branch, its worktree and the remote branch; `-k` keeps the branches (the worktree
-  is still removed), `-D` removes a worktree with untracked files.
+- Finishing deletes the local branch, its worktree (if it has one) and the remote branch; `-k` keeps the branches
+  (a worktree is still removed), `-D` removes a worktree with untracked files.
 - `release start` and `task start` of a hotfix task refuse if a release or hotfix is already open (only one of them
   at a time), or the tag exists.
 

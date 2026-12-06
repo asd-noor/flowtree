@@ -48,8 +48,10 @@ before they are written. You can equally use plain git: `git config flowtree.bas
 
 ## Where worktrees live
 
-`<baseDir>/<branch>`, so `regular/login` with the default setting is `../worktrees/regular/login` relative to the main
-worktree. To keep every repository's worktrees under one parent, define `FLOWTREE_WORKDIR`:
+`<baseDir>/<branch>`. flowtree puts there the worktrees of work copies: `work/regular/login/api` with the default
+setting is `../worktrees/work/regular/login/api` relative to the main worktree. A regular, hotfix or release branch gets
+a worktree only where you ask (`-w DIR`), and a release started without `-w` rests in the main checkout. To keep every
+repository's worktrees under one parent, define `FLOWTREE_WORKDIR`:
 
 ```sh
 export FLOWTREE_WORKDIR=~/worktrees      # ~/code/api gets ~/worktrees/api/<branch>, ~/code/web gets ~/worktrees/web/<branch>
@@ -60,8 +62,8 @@ or unset the variable and the default follows. `init` therefore stores `baseDir`
 prompt with something different from the default; accepting the default stores nothing. An explicit `baseDir` always
 wins over the environment.
 
-Changing `baseDir` later does not move existing worktrees; `flowtree relocate` does. Old and new locations can
-coexist: flowtree always asks git where a worktree really is.
+Changing `baseDir` later does not move existing worktrees; `flowtree relocate` moves work copies (not `-w`
+worktrees). Old and new locations can coexist: flowtree always asks git where a worktree really is.
 
 ## Hooks
 
@@ -82,9 +84,9 @@ command hooks run code. `flowtree config hooks` prints the exact path and, when 
 
 The file is read strictly: unknown fields and invalid hooks are errors. A missing file means no hooks.
 
-`post_create` hooks run, in order, after every worktree flowtree creates (`add`, `task start`, `release start`, `work start`,
-`checkout`, `track`, `switch` when they create one). A failing hook prints a warning and the worktree
-stays.
+`post_create` hooks run, in order, after every worktree flowtree creates (`add`, `work start`, `-w DIR` on
+`task start`, `release start`, `track` and `checkout`, `switch` and `task checkout -W` when they create one). A failing hook
+prints a warning and the worktree stays.
 
 | Type | Fields | Effect |
 |------|--------|--------|

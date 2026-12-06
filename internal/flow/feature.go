@@ -37,15 +37,12 @@ func PlanRebase(e *Env, o RebaseOpts) ([]Step, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := requireWorktree(e, branch); err != nil {
+	dir, err := requireWorktree(e, branch)
+	if err != nil {
 		return nil, err
 	}
-	var dir, before string
+	var before string
 	return Plan(
-		One("find the worktree of "+branch, func(e *Env) (err error) {
-			dir, err = EnsureWorktree(e, branch)
-			return err
-		}),
 		One(fmt.Sprintf("rebase %s onto %s", branch, e.S.Develop), func(e *Env) error {
 			e.Say("Will try to rebase '%s'...", e.S.Name(Regular, branch))
 			before = tipOf(e, branch)
@@ -75,7 +72,8 @@ func PlanPull(e *Env, name string) ([]Step, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := requireWorktree(e, branch); err != nil {
+	dir, err := requireWorktree(e, branch)
+	if err != nil {
 		return nil, err
 	}
 	remote := e.S.Remote
@@ -84,15 +82,11 @@ func PlanPull(e *Env, name string) ([]Step, error) {
 			_, err := e.MainGit()("fetch", "-q", remote)
 			return err
 		}),
-		One(fmt.Sprintf("update %s from %s", branch, remote), func(e *Env) error { return fastForward(e, remote, branch) }),
+		One(fmt.Sprintf("update %s from %s", branch, remote), func(e *Env) error { return fastForward(e, remote, branch, dir) }),
 	), nil
 }
 
-func fastForward(e *Env, remote, branch string) error {
-	dir, err := EnsureWorktree(e, branch)
-	if err != nil {
-		return err
-	}
+func fastForward(e *Env, remote, branch, dir string) error {
 	out, err := e.Git(dir)("pull", "--ff-only", remote, branch)
 	if out != "" {
 		e.Say("%s", out)

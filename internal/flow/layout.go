@@ -181,7 +181,7 @@ func sameWorktree(path, dir string, e *Env, branch string) (string, error) {
 	if dir == "" || realPath(resolveDir(e, dir)) == realPath(path) {
 		return path, nil
 	}
-	if path == e.Main {
+	if realPath(path) == realPath(e.Main) {
 		return "", fmt.Errorf("'%s' is checked out in the main checkout '%s'; finish it or switch the main checkout first to get a separate worktree", branch, path)
 	}
 	return "", fmt.Errorf("'%s' already has a worktree at '%s'", branch, path)
@@ -200,13 +200,10 @@ func realPath(p string) string {
 	return filepath.Join(realPath(parent), filepath.Base(p))
 }
 
-// requireWorktree fails when a regular, hotfix or release branch has no usable worktree; it creates nothing.
-func requireWorktree(e *Env, branch string) error {
-	if k, ok := e.S.KindOf(branch); ok && k == Work {
-		return nil
-	}
-	_, err := CheckoutAt(e, branch, "")
-	return err
+// requireWorktree is the directory of a regular, hotfix or release branch, or an error when it has
+// none; it creates nothing, so plans call it before any step runs.
+func requireWorktree(e *Env, branch string) (string, error) {
+	return CheckoutAt(e, branch, "")
 }
 
 func noWorktreeError(e *Env, branch string, inMain bool) error {

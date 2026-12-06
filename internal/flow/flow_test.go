@@ -299,12 +299,9 @@ func TestPlanStartNeedsATaskForRegularAndHotfix(t *testing.T) {
 	}
 }
 
-func TestPullAndRebaseWithoutWorktreeFailAtPlanTime(t *testing.T) {
+func TestRebaseWithoutWorktreeFailsAtPlanTime(t *testing.T) {
 	e, repo := setup(t)
 	testutil.Git(t, repo, "branch", "regular/x", "develop")
-	if _, err := flow.PlanPull(e, "x"); err == nil || !strings.Contains(err.Error(), "-w DIR") {
-		t.Errorf("pull: %v", err)
-	}
 	if _, err := flow.PlanRebase(e, flow.RebaseOpts{Name: "x"}); err == nil || !strings.Contains(err.Error(), "-w DIR") {
 		t.Errorf("rebase: %v", err)
 	}

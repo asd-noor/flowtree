@@ -105,7 +105,7 @@ func newTaskDiffCmd(d Deps) *cobra.Command {
 func newTaskPublishCmd(d Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "publish " + idOptional,
-		Short: "Push the task's branch to the remote and set its upstream",
+		Short: "Push the task's branch to the remote (again later: fast-forward only) and set its upstream",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withTask(cmd.Context(), d, args, func(e *flow.Env, t flow.Task) error {
@@ -140,7 +140,7 @@ func newTaskRebaseCmd(d Deps) *cobra.Command {
 func newTaskPullCmd(d Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "pull " + idOptional,
-		Short: "Fast-forward the task's branch from the remote (regular tasks)",
+		Short: "Fast-forward the task's branch from the remote, with or without a worktree (regular tasks)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return planTask(cmd.Context(), d, args, false, func(e *flow.Env, t flow.Task) ([]flow.Step, error) {

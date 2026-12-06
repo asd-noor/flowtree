@@ -18,9 +18,10 @@ func newSwitchCmd(d Deps) *cobra.Command {
 		Use:   "switch [QUERY]",
 		Short: "Go to where a branch lives",
 		Long: "Prints the directory of a branch and, with shell integration, cd's there.\n\n" +
-			"Rows: '@' (the main worktree), every regular/release/hotfix worktree, master/develop\n" +
-			"(selecting one moves the main worktree onto it; it must be clean) and regular/release/hotfix\n" +
-			"branches without a worktree (selecting one creates it).\n\n" +
+			"Rows: '@' (the main worktree), every worktree, master/develop (selecting one moves the main\n" +
+			"worktree onto it; it must be clean), work copies without a worktree (selecting one creates it)\n" +
+			"and regular/hotfix branches without one (selecting one goes to its work copy: the only one, a\n" +
+			"choice among several, or on a terminal a new one whose name is asked).\n\n" +
 			"A query matches case-insensitively: exact name first, then substring, then fuzzy. When exactly\n" +
 			"one row matches it is used at once; otherwise a picker opens with the query prefilled.",
 		Args:              cobra.ArbitraryArgs,
@@ -49,7 +50,7 @@ func runSwitch(ctx context.Context, d Deps, e *flow.Env, query string) error {
 	if i < 0 {
 		return fmt.Errorf("no such target '%s'", row.Key)
 	}
-	dir, err := flow.Switch(e, targets[i])
+	dir, err := flow.SwitchWith(e, targets[i], d.choice(ctx))
 	if err != nil {
 		return err
 	}
@@ -96,7 +97,10 @@ func noWorktreeText(e *flow.Env, branch string) string {
 	if k, _ := e.S.KindOf(branch); k == flow.Work {
 		return fmt.Sprintf("'%s' has no worktree yet; one will be created.", branch)
 	}
-	return fmt.Sprintf("'%s' has no worktree; create one with -w DIR (see 'flowtree task checkout').", branch)
+	if k, _ := e.S.KindOf(branch); k == flow.Release {
+		return fmt.Sprintf("'%s' has no worktree; create one with -w DIR (see 'flowtree release checkout').", branch)
+	}
+	return fmt.Sprintf("'%s' has no worktree; selecting it goes to its work copy (see 'flowtree task checkout').", branch)
 }
 
 // dirPreview is the path, `git status -sb` and the last commits of a worktree.

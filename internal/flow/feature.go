@@ -109,9 +109,11 @@ func PlanPull(e *Env, name string) ([]Step, error) {
 
 // pullDir is the worktree a pull runs in, or "" when the branch has none and its ref is moved instead.
 func pullDir(e *Env, branch string) (string, error) {
-	if w, ok, err := e.WorktreeOf(branch); err != nil || !ok {
+	w, ok, err := e.WorktreeOf(branch)
+	if err != nil || !ok {
 		return "", err
-	} else if !w.Main || e.S.MainMayHold(branch) {
+	}
+	if !w.Main || e.S.MainMayHold(branch) {
 		return w.Path, nil
 	}
 	return requireWorktree(e, branch) // checked out in the main checkout: its error says what to do
@@ -125,7 +127,7 @@ func fastForwardRef(e *Env, remote, branch string) error {
 	}
 	if !g.Ok("merge-base", "--is-ancestor", branch, remote+"/"+branch) {
 		if g.Ok("merge-base", "--is-ancestor", remote+"/"+branch, branch) {
-			e.Say("'%s' is up to date", branch)
+			e.Say("'%s' is ahead of %s/%s; nothing to pull", branch, remote, branch)
 			return nil
 		}
 		return fmt.Errorf("'%s' and '%s/%s' have diverged; merge or rebase in a worktree: %s", branch, remote, branch, checkoutHint(e, branch, 0))

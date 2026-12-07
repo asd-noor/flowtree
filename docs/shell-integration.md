@@ -26,7 +26,9 @@ preserved. Commands write the file when you should end up somewhere else:
 | Command | You end up in |
 |---------|---------------|
 | `add` | the new worktree |
-| `task start`, `task track`, `task checkout`, `release start`, `release track`, `release checkout`, `work start`, `work checkout` | the branch's worktree |
+| `task checkout`, `work start`, `work checkout` | the task's worktree or work copy |
+| `task start -w DIR`, `task track -w DIR`, `release track -w DIR`, `release checkout` | the branch's worktree (`task start` and `task track` without `-w` create no worktree and stay where you are) |
+| `release start` | the main checkout, or the `-w` worktree |
 | `switch` | where you chose |
 | `finish`, `delete`, `remove` of the worktree you are standing in | the main worktree |
 

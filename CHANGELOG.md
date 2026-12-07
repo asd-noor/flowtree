@@ -4,6 +4,33 @@ All notable changes to flowtree are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to follow
 [Semantic Versioning](https://semver.org/); until 1.0.0 anything may change between minor versions.
 
+## [v0.6.0] - 2026-12-07
+
+### Changed
+
+- **Breaking:** branches carry history, copies are for editing. `task start`, `task track` and `release start` no
+  longer create a worktree for a regular or hotfix branch. `-w DIR` (also on `task checkout`, `release checkout`
+  and `track`) gives a branch a worktree at DIR, for reading, building and running. A release started without `-w`
+  takes over the clean main checkout; finishing or deleting it puts the main checkout back on develop.
+- **Breaking:** you edit in work copies. `task checkout <n>` goes to the branch's worktree, else to its only work copy
+  (several are picked on a terminal; none asks for a name on a terminal); `-W <name>` goes to a copy and creates it
+  when missing. `switch` leads a branch without a worktree the same way. Only work copies get a worktree under
+  `baseDir`, and `relocate` moves only those.
+- A work copy is now named as a copy in messages. `work list` shows `<n>/<sub>`, the directory (`-` when there is
+  none) and, with `-v`, the branch. `task rebase`, `task finish` and `task delete` refuse while copies are open.
+- `work finish` fast-forwards when the parent is already in the copy; a copy that holds merge commits (for example
+  after `git merge develop`) gets the parent merged in instead of being rebased. Both worktrees must be clean first.
+- `task pull` and `task publish` work on a branch without a worktree: `pull` fast-forwards the branch ref (it says
+  so when the branch is ahead), `publish` pushes again later as long as it is a fast-forward. `task rebase` needs a
+  worktree (`-w DIR`).
+
+### Documentation
+
+- The workflow rule, stated in the README, the docs and the agent skill: a `regular/*` or `hotfix/*` branch takes no
+  direct commits, even in a `-w` worktree; `develop` and `release/*` take trivial commits only (CHANGELOG, version
+  bump). Conflicts with develop are resolved with `git merge develop` in a copy, then `work finish`. flowtree does
+  not enforce these commit rules.
+
 ## [v0.5.1] - 2026-11-21
 
 ### Fixed

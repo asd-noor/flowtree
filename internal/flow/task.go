@@ -97,7 +97,7 @@ func TaskDiff(e *Env, t Task) (string, error) {
 
 // PlanTaskTrack checks out a branch that exists on the remote and links it to task id, which must
 // exist, have no branch and be of the branch's type. Nothing is created before those checks pass.
-func PlanTaskTrack(e *Env, id int, branch string) ([]Step, error) {
+func PlanTaskTrack(e *Env, id int, branch, dir string) ([]Step, error) {
 	k, ok := e.S.KindOf(branch)
 	if !ok || (k != Regular && k != Hotfix) {
 		return nil, fmt.Errorf("'%s' is not a regular or hotfix branch (expected %s... or %s...)", branch, e.S.RegularPrefix, e.S.HotfixPrefix)
@@ -105,7 +105,7 @@ func PlanTaskTrack(e *Env, id int, branch string) ([]Step, error) {
 	if err := checkTask(e, id, k); err != nil {
 		return nil, err
 	}
-	track, err := PlanTrack(e, k, e.S.Name(k, branch))
+	track, err := PlanTrack(e, TrackOpts{Kind: k, Name: e.S.Name(k, branch), Task: id, Dir: dir})
 	if err != nil {
 		return nil, err
 	}

@@ -25,17 +25,17 @@ func TestSwitchByShortNameAndBranch(t *testing.T) {
 	}
 }
 
-func TestSwitchMovesMainAndCreatesWorktrees(t *testing.T) {
+func TestSwitchMovesMainAndNeverMakesTopicWorktrees(t *testing.T) {
 	repo := flowRepo(t)
 	testutil.Git(t, repo, "branch", "regular/later", "develop")
 	testutil.Git(t, repo, "branch", "release/9.9", "develop")
 	commitFile(t, repo, "on-develop") // so develop and master differ
 
-	if got := strings.TrimSpace(Run(t, repo, "switch", "later").MustSucceed(t).Stdout); got != worktreeDir(repo, "regular/later") || !exists(got) {
-		t.Errorf("a branch without a worktree should get one, got %q", got)
-	}
-	if got := strings.TrimSpace(Run(t, repo, "switch", "release/9.9").MustSucceed(t).Stdout); got != worktreeDir(repo, "release/9.9") || current(t, repo) != "develop" {
-		t.Errorf("a release should get a worktree, not the main worktree; got %q, main on %q", got, current(t, repo))
+	for _, q := range []string{"later", "release/9.9"} {
+		res := Run(t, repo, "switch", q).MustFail(t)
+		if !strings.Contains(res.Stderr, "-w DIR") || exists(worktreeDir(repo, "regular/later")) || exists(worktreeDir(repo, "release/9.9")) {
+			t.Errorf("switch %s must not create a worktree for a regular or release branch; stderr = %q", q, res.Stderr)
+		}
 	}
 	res := Run(t, repo, "switch", "main").MustSucceed(t)
 	if strings.TrimSpace(res.Stdout) != repo || current(t, repo) != "main" {

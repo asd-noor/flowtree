@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,16 +20,34 @@ func TestTaskStartRegularAndHotfix(t *testing.T) {
 	if v := tasks(t, repo)[1]; v.Branch != "regular/login" || v.Status != "doing" || len(tasks(t, repo)) != 2 {
 		t.Errorf("regular: %+v", v)
 	}
-	if !exists(worktreeDir(repo, "regular/login")) {
-		t.Error("worktree missing")
+	if exists(worktreeDir(repo, "regular/login")) || !strings.Contains(out, "task checkout 1 -W") {
+		t.Errorf("a regular start creates the branch only and points to a work copy:\n%s", out)
 	}
 
 	Run(t, repo, "task", "start", "2", "1.0.1").MustSucceed(t)
 	if v := tasks(t, repo)[2]; v.Branch != "hotfix/1.0.1" || v.Type != "hotfix" {
 		t.Errorf("hotfix: %+v", v)
 	}
-	if !exists(worktreeDir(repo, "hotfix/1.0.1")) {
-		t.Error("hotfix worktree missing")
+	if exists(worktreeDir(repo, "hotfix/1.0.1")) || exists(worktreeDir(repo, "hotfix")) {
+		t.Error("a hotfix start must not create a worktree")
+	}
+}
+
+func TestTaskStartWorktreeFlag(t *testing.T) {
+	repo := flowRepo(t)
+	Run(t, repo, "task", "add", "Login").MustSucceed(t)
+	testutil.WriteFile(t, filepath.Join(repo, ".env"), "K=1\n")
+	testutil.WriteFile(t, filepath.Join(repo, ".git", "flowtree-hooks.json"), `{"post_create":[{"type":"copy","from":".env"}]}`)
+	out := Run(t, repo, "task", "start", "-w", "../elsewhere/login", "1", "login").MustSucceed(t).Stdout
+	dir := filepath.Join(filepath.Dir(repo), "elsewhere", "login")
+	if !exists(dir) || current(t, dir) != "regular/login" || !strings.Contains(out, "not for commits") {
+		t.Errorf("-w should make a read-only worktree at %s:\n%s", dir, out)
+	}
+	if !exists(filepath.Join(dir, ".env")) {
+		t.Error("post-create hooks should run in a -w worktree")
+	}
+	if exists(worktreeDir(repo, "regular/login")) {
+		t.Error("-w replaces the base directory path, it does not add to it")
 	}
 }
 

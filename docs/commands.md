@@ -60,7 +60,7 @@ flowtree install-skill <dir> [-n] [-f] [--uninstall]
 
 Installs the agent skill that is embedded in the binary (`skills/flowtree`: `SKILL.md` plus `references/`) as
 `<dir>/flowtree`, for example `~/.claude/skills` or `~/.pi/agent/skills`. The skill teaches an agent the
-branch model, to work inside worktrees, to stay non-interactive (no picker, `-m` on release and hotfix
+branch model, to edit in work copies, to stay non-interactive (no picker, `-m` on release and hotfix
 finish) and to leave pushing to you. It works for any agent that reads [Agent Skills](https://agentskills.io).
 
 An existing `<dir>/flowtree` that is a flowtree skill is replaced (stale files are removed); any other
@@ -113,10 +113,14 @@ Runs a command in the worktree with your terminal attached and exits with the co
 Takes you where a branch lives; with shell integration your shell `cd`s there. Rows:
 
 - `@`: the main worktree (also matched by the branch it is on, so `switch develop` finds it while it is on develop);
-- every `regular/*`, `release/*` and `hotfix/*` worktree;
+- every other worktree (work copies, and any `-w` worktrees of regular, hotfix and release branches);
 - `master` and `develop` when the main worktree is not on them: selecting one **moves the main
   worktree onto it** (it must be clean);
-- `regular/*`, `release/*` and `hotfix/*` branches with no worktree: selecting one creates it.
+- the open release, in the main checkout or its worktree;
+- `work/*` copies without a worktree: selecting one creates it;
+- `regular/*` and `hotfix/*` branches with no worktree: selecting one goes to their work copy, as
+  `task checkout` does (the only copy, a choice among several, or on a terminal a new one whose name is asked);
+- `release/*` branches with no worktree: selecting one is an error that names `release checkout -w DIR`.
 
 A query is case-insensitive and tiered: exact, then substring, then fuzzy (letters in order). Topic branches
 also match without their prefix (`login` for `regular/login`). If exactly one row matches it is used at once;
@@ -125,8 +129,8 @@ Unlike `print-dir`, `switch` can change state, and says so on stderr when it doe
 
 ### `relocate [-n]`
 
-Moves topic (regular, release and hotfix) worktrees to `<baseDir>/<branch>` after `baseDir` changed (`-n` shows the plan). Locked
-worktrees, missing directories and occupied targets are skipped with a reason; it refuses to run while you are
+Moves work copies to `<baseDir>/<branch>` after `baseDir` changed (`-n` shows the plan). Worktrees made with `-w DIR`
+and the main checkout are never moved. Locked worktrees, missing directories and occupied targets are skipped with a reason; it refuses to run while you are
 inside a worktree it would move; the main worktree is never moved.
 
 ## Flow commands
@@ -134,17 +138,24 @@ inside a worktree it would move; the main worktree is never moved.
 Regular and hotfix branches are driven through their board task: `task start`, `finish`, … (see [Board](#board)).
 `release` and `work` have a command group each: `<kind>` is `release` or `work`. `<name>` is the version of a
 release; `work` has no `publish` or `track` and is addressed as `<n>/<sub>` (task number and subtask), see below.
+
+Branches carry history, copies are for editing. `task start` makes a regular or hotfix branch without a worktree (`-w
+DIR` adds one, for reading, building and running); you edit and commit in a work copy (`work` branch), and `work
+finish` brings the commits into the branch. A `regular/*` or `hotfix/*` branch takes no direct commits, not even in a
+`-w` worktree. `develop` and `release/*` take trivial commits only (a CHANGELOG entry, a version bump). A
+conflict with develop (master for a hotfix) is resolved with `git merge develop` inside a copy, then `work finish`.
 The behaviour behind these is described in [git-flow.md](git-flow.md).
 
 | Command | Effect |
 |---------|--------|
-| `<kind> list [-v]` (`ls`) | List branches of the kind; `*` marks the current one. `-v` adds the state: no commits yet, based on latest, may be rebased, merged (can be deleted). |
-| `<kind> start [-F] [--dry-run] <version> [<base>]` (`work`: see below) | Create the branch from `<base>` (default develop) and its worktree. Runs hooks, prints a summary. |
+| `<kind> list [-v]` (`ls`) | List branches of the kind; `*` marks the current one. `-v` adds the state: no commits yet, based on latest, may be rebased, merged (can be deleted). `work list` differs, see below. |
+| `release start [-F] [-w DIR] [--dry-run] <version> [<base>]` | Create the branch from `<base>` (default develop). Without `-w` the main checkout switches to it (it must be clean) and the shell goes there; with `-w DIR` the release gets a worktree at DIR instead (hooks run). Prints a summary. `work start`: see below. |
 | `<kind> finish [flags] [<version>]` | Merge and clean up. Flags below. |
-| `<kind> checkout [<version>]` | Print the branch's directory, creating its worktree if needed. |
+| `release checkout [-w DIR] [<version>]` | Print the release's directory: the main checkout or its worktree. A release with neither gets a worktree at DIR; without `-w` that is an error. |
+| `work checkout <n>/<sub>` | Print the copy's directory, creating its worktree if needed. |
 | `release publish [<version>]` | Push to the remote and set the upstream; refuses if the branch is already there. |
-| `release track <version>` | Check out a branch that exists on the remote (a worktree). |
-| `<kind> delete [-f] [-r] [--dry-run] <version>` | Remove worktree and local branch without merging. Refuses an unmerged branch unless `-f`; `-r` also deletes the remote branch. |
+| `release track [-w DIR] <version>` | Create the local branch for one that exists on the remote; with `-w`, also a worktree at DIR. |
+| `<kind> delete [-f] [-r] [--dry-run] <version>` | Remove the worktree (if any) and the local branch without merging; a release in the main checkout sends it back to develop. Refuses an unmerged branch unless `-f`; `-r` also deletes the remote branch. |
 
 `--dry-run` (on `start`, `finish`, `delete`) prints the planned steps and changes nothing.
 
@@ -162,24 +173,30 @@ both); `-s`/`-u` sign; `-n` no tag; `-b` no back-merge into develop; `-T` custom
 version exactly as given to `start` (`release start v1.2.0` tags `v1.2.0`) unless `-T` is given. `task finish`
 takes the same flags for a hotfix task (`--tagname` for `-T`).
 
-### `work start`, `work finish`
+### `work`: work copies
 
 ```
+flowtree work list [-v]
 flowtree work start [-P <n>] [-d <brief>] [--dry-run] <sub>
 flowtree work finish [-k] [--keeplocal] [-D] [--dry-run] <n>/<sub>
 flowtree work checkout <n>/<sub>
 flowtree work delete [-f] [--dry-run] <n>/<sub>
 ```
 
-`start` creates `work/<parent>/<sub>` from the parent's tip, in its own worktree. `-P` is the number of the task
+A work copy is a `work/<parent>/<sub>` branch with its own worktree: the place to edit and commit on a task (see the
+rule above). `list` shows each copy as `<n>/<sub>`, its directory (`-` when it has none) and, with `-v`, its branch.
+`start` creates the copy from the parent's tip, in a worktree at `<baseDir>/work/<parent>/<sub>`. `-P` is the number of the task
 (`12` or `#12`) whose regular or hotfix branch is the parent; the task must exist and its branch be open. Without it the
 parent is the regular or hotfix branch whose worktree you are in, else a picker of tasks with an open branch on a
 terminal, else an error. The parent needs a task: a branch made with plain git is refused until `flowtree task sync`
 adds one, and nothing is created. `-d` sets the subtask's description on the board: its brief.
 
 `finish`, `checkout` and `delete` take `<n>/<sub>`, the task number and the subtask name (`12/api`); the work branch is
-the one under task #12's branch. The argument is required. `finish` rebases the branch onto its parent, fast-forwards
-the parent and removes the work worktree and branch.
+the one under task #12's branch. The argument is required. `finish` first brings the copy up to its parent inside its
+worktree, unless the parent is already an ancestor: a linear copy is rebased, a copy that holds merge commits (for
+example after `git merge develop`) gets the parent merged in. A conflict aborts and changes nothing. Then it
+fast-forwards the parent and removes the copy's worktree and branch. The copy's and the parent's worktree (if it has
+one) must be clean.
 
 ## Board
 
@@ -223,13 +240,13 @@ from before types read their type from the branch prefix. Starting, reviewing an
 | `task comment [--author <name>] <n> <text>...` | Add a comment (author defaults to git `user.name`). |
 | `task todo <n>`, `task backlog <n>` | Move a task that has no branch between todo and the backlog. |
 | `task human [--off] <n>` | Mark a task as one for a person; `--off` clears it. |
-| `task start [-F] [--dry-run] <n> <name\|version> [<base>]` | Start the branch of an existing task by its type: `regular/<name>` from develop, or `hotfix/<version>` from master (version required); `<base>` overrides. Creates the worktree (and prints its directory for the shell wrapper), runs post-create hooks, links the task (leaves the backlog). Refused when the task has a branch, or the branch or tag exists locally or on the remote (then `task track <n> <branch>`). Never creates a task. |
+| `task start [-F] [-w DIR] [--dry-run] <n> <name\|version> [<base>]` | Start the branch of an existing task by its type: `regular/<name>` from develop, or `hotfix/<version>` from master (version required); `<base>` overrides. Creates only the branch and links the task (leaves the backlog); the summary points to `task checkout <n> -W <name>` for editing. `-w DIR` also gives the branch a worktree at DIR (hooks run, the shell wrapper cds there), for reading, building and running. Refused when the task has a branch, or the branch or tag exists locally or on the remote (then `task track <n> <branch>`). Never creates a task. |
 | `task sync [-n]` | Catch up with plain git: add tasks (typed by the branch prefix) for regular/hotfix branches without one and subtasks for unknown work branches, relink a task whose branch was renamed (same tip), record every tip. `-n` only prints the changes. |
-| `task review\|diff\|publish\|rebase\|pull [<n>]` | The branch lifecycle of task `<n>`. Without `<n>` it is the task of the regular or hotfix worktree you are in, or the parent of a work worktree; elsewhere it is an error. `review` takes `--undo`; `rebase [-i] [-p]` (`-i` needs a terminal) and `pull` (fast-forward from the configured remote) are for regular tasks only; `diff` compares with develop (regular) or master (hotfix). |
-| `task checkout <n>` | Print the task's worktree directory, creating it if needed (the shell wrapper cds there). |
+| `task review\|diff\|publish\|rebase\|pull [<n>]` | The branch lifecycle of task `<n>`. Without `<n>` it is the task of the regular or hotfix worktree you are in, or the parent of a work worktree; elsewhere it is an error. `review` takes `--undo`; `diff` compares with develop (regular) or master (hotfix). `review`, `diff` and `publish` need no worktree. `publish` pushes and sets the upstream; run again later it pushes only a fast-forward of the remote branch, else it tells you to `task pull`. `pull` (regular tasks) fetches and fast-forwards the branch from the configured remote: in its worktree, or, without one, by moving the branch itself (it says so when the branch is ahead, and refuses when it has diverged). `rebase [-i] [-p]` (regular tasks; `-i` needs a terminal) needs a worktree (`-w DIR`) and refuses while work copies of the branch are open. |
+| `task checkout [-w DIR \| -W <sub>] <n>` | Print where to work on the task, and have the shell wrapper cd there: the branch's worktree if it has one, else its work copy: the only one, one picked from several on a terminal, or, with none, on a terminal a new one whose name is asked; off a terminal several or none is an error. `-W <sub>` goes to copy `<sub>`, creating it when it does not exist. `-w DIR` gives the branch a worktree at DIR (for reading, building and running; not for commits) and fails when it has one elsewhere. `-w` and `-W` exclude each other. |
 | `task finish [flags] <n>` | Merge the task's branch: regular into develop; hotfix into master, tagged, and back into develop. Regular tasks take `--push`, `--keep`, `--keeplocal`, `--keepremote`, `-D/--force-delete`, `--dry-run`; hotfix tasks also `--fetch`, `--squash`, `--sign`, `--signingkey`, `--message`, `--messagefile`, `--notag`, `--nobackmerge`, `--tagname`. A flag the type does not take is an error before anything changes. Refused while work branches are open. |
-| `task delete [-f] [-r] [--dry-run] <n>` | Delete the task's branch and worktree without merging. |
-| `task track <n> <remote branch>` | Check out an existing remote `regular/...` or `hotfix/...` branch and link it to task `<n>`, which must exist, have no branch and be of that type. Creates no task. |
+| `task delete [-f] [-r] [--dry-run] <n>` | Delete the task's branch and its worktree (if any) without merging. Refused while work copies are open. |
+| `task track [-w DIR] <n> <remote branch>` | Create a local branch for an existing remote `regular/...` or `hotfix/...` branch and link it to task `<n>`, which must exist, have no branch and be of that type. `-w DIR` also gives it a worktree. Creates no task. |
 | `board` | Terminal kanban for people (cards show a `regular`/`hotfix` badge and `blocked`; the detail pane lists needs and needed by); needs a terminal (without one, use `task list`). |
 
 ### Dependencies

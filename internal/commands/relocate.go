@@ -11,7 +11,7 @@ func newRelocateCmd(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "relocate [-n]",
 		Short: "Move topic worktrees to <base dir>/<branch> after the base directory changed",
-		Long: "Moves topic worktrees (work, release, hotfix) to where the base directory says they belong.\n" +
+		Long: "Moves work copies (work/* worktrees) to where the base directory says they belong.\n" +
 			"Locked worktrees, missing directories and occupied targets are skipped with a note. It refuses\n" +
 			"to run while you are inside a worktree it would move.",
 		Args: cobra.NoArgs,

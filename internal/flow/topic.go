@@ -11,8 +11,9 @@ import (
 type Entry struct {
 	Name    string
 	Branch  string
+	Path    string // the worktree directory; empty when it has none
 	Current bool   // checked out in the worktree the command runs in
-	State   string // only filled in when asked for
+	State   string // only filled in when asked for; for a work copy, its branch
 }
 
 // List returns the branches of kind k; verbose adds how each relates to its base.
@@ -24,12 +25,29 @@ func List(e *Env, k Kind, verbose bool) ([]Entry, error) {
 	current := currentBranch(e)
 	entries := make([]Entry, len(branches))
 	for i, b := range branches {
-		entries[i] = Entry{Name: e.S.Name(k, b), Branch: b, Current: b == current}
-		if verbose {
-			entries[i].State = stateOf(e.MainGit(), b, e.S.BaseOf(k, b))
-		}
+		entries[i] = entryOf(e, k, b, current, verbose)
 	}
 	return entries, nil
+}
+
+// entryOf describes one branch. A work copy is named "<n>/<subtask>" and shows its directory (and,
+// verbose, its branch); the other kinds show how they stand against their base.
+func entryOf(e *Env, k Kind, b, current string, verbose bool) Entry {
+	en := Entry{Name: e.S.Name(k, b), Branch: b, Current: b == current}
+	if k != Work {
+		if verbose {
+			en.State = stateOf(e.MainGit(), b, e.S.BaseOf(k, b))
+		}
+		return en
+	}
+	en.Name, en.Path = WorkArg(e, b), "-" // "-": no directory, keeps the columns aligned
+	if w, ok, err := e.WorktreeOf(b); err == nil && ok {
+		en.Path = w.Path
+	}
+	if verbose {
+		en.State = b
+	}
+	return en
 }
 
 func currentBranch(e *Env) string {
@@ -70,8 +88,9 @@ func Publish(e *Env, k Kind, name string) error {
 		return err
 	}
 	g := e.MainGit()
-	if gitx.RemoteBranchExists(g, e.S.Remote, branch) {
-		return fmt.Errorf("branch '%s' already exists on %s", branch, e.S.Remote)
+	remote := e.S.Remote + "/" + branch
+	if gitx.RemoteBranchExists(g, e.S.Remote, branch) && !g.Ok("merge-base", "--is-ancestor", remote, branch) {
+		return fmt.Errorf("'%s' is not a fast-forward of '%s'; update it first (task pull)", branch, remote)
 	}
 	if _, err := g("push", "-u", e.S.Remote, branch+":"+branch); err != nil {
 		return fmt.Errorf("could not push branch '%s': %w", branch, err)
@@ -80,18 +99,26 @@ func Publish(e *Env, k Kind, name string) error {
 	return nil
 }
 
-// Checkout returns the directory of a topic branch, creating its worktree when needed, and asks the
-// shell to cd there.
-func Checkout(e *Env, k Kind, name string) (string, error) {
+// Checkout returns the directory of a topic branch and asks the shell to cd there. A work copy gets
+// its worktree when it has none; any other branch gets one at wt (relative to the working
+// directory) when it has none, and without wt that is an error.
+func Checkout(e *Env, k Kind, name, wt string) (string, error) {
 	branch, err := ResolveTopic(e, k, name)
 	if err != nil {
 		return "", err
 	}
-	dir, err := EnsureWorktree(e, branch)
+	dir, err := checkoutDir(e, k, branch, wt)
 	if err == nil {
 		e.cd(dir)
 	}
 	return dir, err
+}
+
+func checkoutDir(e *Env, k Kind, branch, wt string) (string, error) {
+	if k == Work {
+		return ensureCopy(e, branch)
+	}
+	return CheckoutAt(e, branch, wt)
 }
 
 // DeleteOpts describe `<kind> delete`.

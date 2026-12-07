@@ -38,7 +38,7 @@ func TestBuildSwitchTargets(t *testing.T) {
 	for _, c := range []struct {
 		key    string
 		action flow.SwitchAction
-	}{{"regular/a", flow.GoDir}, {"master", flow.MoveMain}, {"release/1.0", flow.Ensure}, {"regular/b", flow.Ensure}} {
+	}{{"regular/a", flow.GoDir}, {"master", flow.MoveMain}, {"release/1.0", flow.Ensure}, {"regular/b", flow.AtTask}} {
 		for _, tg := range ts {
 			if tg.Key == c.key && tg.Action != c.action {
 				t.Errorf("%s: action %d, want %d", c.key, tg.Action, c.action)
@@ -49,9 +49,9 @@ func TestBuildSwitchTargets(t *testing.T) {
 
 func TestBuildSwitchTargetsStrayTopicInMain(t *testing.T) {
 	s := flow.DefaultSettings()
-	wts := []gitx.Worktree{{Path: "/r", Branch: "regular/x", Main: true}}
-	ts := flow.BuildSwitchTargets(s, "/r", wts, []string{"regular/x", "develop"})
-	if got, want := strings.Join(keys(ts), " "), "@ regular/x develop"; got != want {
+	wts := []gitx.Worktree{{Path: "/r", Branch: "work/regular/p/x", Main: true}}
+	ts := flow.BuildSwitchTargets(s, "/r", wts, []string{"work/regular/p/x", "develop"})
+	if got, want := strings.Join(keys(ts), " "), "@ work/regular/p/x develop"; got != want {
 		t.Fatalf("keys = %q, want %q", got, want)
 	}
 	if ts[0].Alt != "" || ts[1].Action != flow.Ensure || !strings.Contains(ts[1].Label, "will be moved out") {
@@ -110,26 +110,51 @@ func TestSwitchMoveMainNeedsCleanTree(t *testing.T) {
 	}
 }
 
-func TestSwitchCreatesMissingWorktree(t *testing.T) {
+func TestSwitchCreatesMissingWorkCopyWorktree(t *testing.T) {
 	e, repo := setup(t)
-	testutil.Git(t, repo, "branch", "regular/x", "develop")
+	testutil.Git(t, repo, "branch", "work/regular/p/x", "develop")
 	cd := recordCd(e)
-	dir, err := flow.Switch(e, targetNamed(t, e, "regular/x"))
-	if err != nil || !strings.HasSuffix(dir, "worktrees/regular/x") || *cd != dir {
+	dir, err := flow.Switch(e, targetNamed(t, e, "work/regular/p/x"))
+	if err != nil || !strings.HasSuffix(dir, "worktrees/work/regular/p/x") || *cd != dir {
 		t.Fatalf("%s %v (cd %q)", dir, err, *cd)
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Error("worktree not created")
 	}
-	if again := targetNamed(t, e, "regular/x"); again.Action != flow.GoDir || again.Dir != dir {
+	if again := targetNamed(t, e, "work/regular/p/x"); again.Action != flow.GoDir || again.Dir != dir {
 		t.Errorf("an existing worktree should be a plain GoDir row: %+v", again)
 	}
 }
 
-func TestSwitchRepairsStrayTopicInMain(t *testing.T) {
+func TestSwitchMakesNoWorktreeForRegularOrRelease(t *testing.T) {
 	e, repo := setup(t)
-	testutil.Git(t, repo, "checkout", "-q", "-b", "regular/x", "develop")
-	dir, err := flow.Switch(e, targetNamed(t, e, "regular/x"))
+	for _, b := range []string{"regular/x", "release/1.0"} {
+		testutil.Git(t, repo, "branch", b, "develop")
+		if _, err := flow.Switch(e, targetNamed(t, e, b)); err == nil || !strings.Contains(err.Error(), "-w DIR") {
+			t.Errorf("%s: %v", b, err)
+		}
+	}
+	if wts, _ := e.Worktrees(); len(wts) != 1 {
+		t.Errorf("worktrees: %+v", wts)
+	}
+}
+
+func TestBuildSwitchTargetsOpenReleaseInMainIsNotStray(t *testing.T) {
+	s := flow.DefaultSettings()
+	wts := []gitx.Worktree{{Path: "/r", Branch: "release/1.0", Main: true}}
+	ts := flow.BuildSwitchTargets(s, "/r", wts, []string{"release/1.0", "develop"})
+	if got, want := strings.Join(keys(ts), " "), "@ develop"; got != want {
+		t.Fatalf("keys = %q, want %q", got, want)
+	}
+	if ts[0].Alt != "release/1.0" {
+		t.Errorf("switch release/1.0 should find the main worktree: %+v", ts[0])
+	}
+}
+
+func TestSwitchRepairsStrayWorkCopyInMain(t *testing.T) {
+	e, repo := setup(t)
+	testutil.Git(t, repo, "checkout", "-q", "-b", "work/regular/p/x", "develop")
+	dir, err := flow.Switch(e, targetNamed(t, e, "work/regular/p/x"))
 	if err != nil || dir == repo {
 		t.Fatalf("%s %v", dir, err)
 	}
